@@ -1,0 +1,17 @@
+{
+  "name": "FG-B 指纹浏览器管理",
+  "slug": "fg-b",
+  "identifier": "com.fgb.browser-manager",
+  "version": "0.1.0",
+  "icon": "resources/icon.png",
+  "i18n": {
+    "dir": "locales",
+    "source": "zh-Hans"
+  },
+  "windows": {
+    "displayName": "FG-B 指纹浏览器管理"
+  },
+  "linux": {
+    "webview": false
+  }
+}

@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="160" y1="100" x2="870" y2="930" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5AA9FF"/>
+      <stop offset="0.42" stop-color="#2E6BFF"/>
+      <stop offset="1" stop-color="#0D2A93"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(260 190) rotate(48) scale(560 480)">
+      <stop offset="0" stop-color="#BDEBFF" stop-opacity="0.58"/>
+      <stop offset="0.55" stop-color="#78C6FF" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#78C6FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bottomGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(790 880) rotate(-135) scale(420)">
+      <stop offset="0" stop-color="#6FA8FF" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#6FA8FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="header" x1="206" y1="224" x2="818" y2="372" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3D8CFF"/>
+      <stop offset="1" stop-color="#1C4FE0"/>
+    </linearGradient>
+    <linearGradient id="window" x1="300" y1="340" x2="700" y2="820" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E6F0FF"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="360" y1="420" x2="670" y2="770" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2F7BFF"/>
+      <stop offset="0.55" stop-color="#1D4FE0"/>
+      <stop offset="1" stop-color="#0C287F"/>
+    </linearGradient>
+    <linearGradient id="badge" x1="700" y1="680" x2="870" y2="850" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#43D7FF"/>
+      <stop offset="1" stop-color="#2F6BFF"/>
+    </linearGradient>
+    <clipPath id="tileClip">
+      <rect x="72" y="64" width="880" height="880" rx="212"/>
+    </clipPath>
+    <clipPath id="windowClip">
+      <rect x="206" y="224" width="612" height="576" rx="96"/>
+    </clipPath>
+  </defs>
+
+  <!-- App tile -->
+  <rect x="72" y="64" width="880" height="880" rx="212" fill="url(#tile)"/>
+  <g clip-path="url(#tileClip)">
+    <rect x="72" y="64" width="880" height="880" fill="url(#glow)"/>
+    <rect x="72" y="64" width="880" height="880" fill="url(#bottomGlow)"/>
+  </g>
+  <rect x="76" y="68" width="872" height="872" rx="208" fill="none" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="8"/>
+
+  <!-- Soft window shadow -->
+  <rect x="218" y="248" width="612" height="576" rx="96" fill="#061A5E" opacity="0.28"/>
+
+  <!-- Browser window -->
+  <rect x="206" y="224" width="612" height="576" rx="96" fill="url(#window)"/>
+  <g clip-path="url(#windowClip)">
+    <rect x="206" y="224" width="612" height="128" fill="url(#header)"/>
+    <rect x="206" y="350" width="612" height="4" fill="#0B2878" opacity="0.16"/>
+    <!-- window dots -->
+    <circle cx="278" cy="288" r="15" fill="#FFFFFF" opacity="0.96"/>
+    <circle cx="326" cy="288" r="15" fill="#FFFFFF" opacity="0.66"/>
+    <circle cx="374" cy="288" r="15" fill="#FFFFFF" opacity="0.4"/>
+    <!-- address bar -->
+    <rect x="424" y="264" width="346" height="48" rx="24" fill="#FFFFFF" opacity="0.22"/>
+    <rect x="452" y="282" width="12" height="12" rx="6" fill="#FFFFFF" opacity="0.9"/>
+    <rect x="478" y="282" width="150" height="12" rx="6" fill="#FFFFFF" opacity="0.86"/>
+    <rect x="642" y="282" width="54" height="12" rx="6" fill="#FFFFFF" opacity="0.42"/>
+    <!-- glass highlight across the body -->
+    <path d="M206 372 L818 372 L818 500 C 640 592 390 604 206 512 Z" fill="#FFFFFF" opacity="0.28"/>
+  </g>
+
+  <!-- Fingerprint -->
+  <g fill="none" stroke="url(#ink)" stroke-linecap="round" stroke-linejoin="round">
+    <!-- outer ridge -->
+    <path d="M 342 696 C 316 612 330 512 388 456 C 446 398 548 386 612 434 C 670 478 686 566 664 644 C 654 680 638 710 626 732" stroke-width="37"/>
+    <!-- second ridge -->
+    <path d="M 414 736 C 396 670 392 586 424 530 C 458 470 528 452 580 488 C 624 520 642 586 624 644 C 614 680 596 712 582 740" stroke-width="35"/>
+    <!-- inner loop -->
+    <path d="M 482 742 C 466 690 458 630 476 588 C 496 540 542 528 566 560 C 590 592 584 640 568 682 C 560 704 554 724 550 742" stroke-width="33"/>
+    <!-- center core -->
+    <path d="M 512 702 C 512 714 513 724 515 732" stroke-width="31"/>
+    <!-- detached ridge accents -->
+    <path d="M 322 616 C 318 640 322 662 330 678" stroke-width="28" opacity="0.8"/>
+    <path d="M 680 558 C 684 580 682 604 676 622" stroke-width="28" opacity="0.8"/>
+  </g>
+
+  <!-- Security badge -->
+  <circle cx="790" cy="758" r="96" fill="#FFFFFF"/>
+  <circle cx="790" cy="758" r="82" fill="url(#badge)"/>
+  <path d="M790 710 L828 726 V760 C828 786 812 804 790 814 C768 804 752 786 752 760 V726 Z" fill="#FFFFFF"/>
+  <path d="M772 760 L785 773 L810 746" fill="none" stroke="#2463EE" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

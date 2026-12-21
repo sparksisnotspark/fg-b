@@ -1,0 +1,13 @@
+/build/
+/dist/
+/.mygo/
+/.shots/
+*.db
+*.db-wal
+*.db-shm
+*.exe
+/chrome.7z
+/Chrome-bin/
+/YSbrowser/
+/profiles/
+/dl.log
