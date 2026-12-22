@@ -129,6 +129,12 @@ func (c *client) UpdateSettings(ctx context.Context, ysMode, ysAPIKey, ysPath, p
 	return out, err
 }
 
+func (c *client) UpdateLaunchConfig(ctx context.Context, cfg apitypes.LaunchConfig) (apitypes.User, error) {
+	var out apitypes.User
+	err := c.do(ctx, http.MethodPut, "/api/me/launch-config", cfg, &out)
+	return out, err
+}
+
 func (c *client) ListGroups(ctx context.Context) ([]apitypes.Group, error) {
 	var out apitypes.GroupList
 	if err := c.do(ctx, http.MethodGet, "/api/groups", nil, &out); err != nil {

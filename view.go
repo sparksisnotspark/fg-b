@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -171,6 +172,18 @@ func field(label string, sig *ui.Signal[string], placeholder string, password bo
 			input = input.Password(true)
 		}
 		input.Label(label).Style(s.Width(s.Fill))
+	})
+}
+
+// pathField is a labeled TextInput with a browse button that opens a native
+// file or directory dialog and fills the input with the chosen path.
+func (a *App) pathField(c *ui.Context, label string, sig *ui.Signal[string], placeholder, browseLabel string, opts func() mygo.OpenDialogOptions) {
+	ui.Column().Style(s.Gap(4), s.Width(s.Fill)).Children(func() {
+		ui.Text(label).Style(labelStyle)
+		ui.Row().Style(s.Gap(8), s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+			ui.TextInput(sig).Placeholder(placeholder).Label(label).Style(s.Grow(1), s.MinWidth(0))
+			ui.Button(browseLabel).OnClick(func() { a.pickPath(c, sig, opts) }).Style(ghostBtnStyle).Label(browseLabel)
+		})
 	})
 }
 
@@ -715,6 +728,12 @@ func (a *App) envsView(c *ui.Context) {
 			ui.Button(locales.CommonRefresh()).Style(ghostBtnStyle).Disabled(func() bool { return a.busy.Get() }).OnClick(func() {
 				a.refreshData(c)
 			})
+			ui.Switch(a.launchSwitch, locales.LaunchGlobalConfig()).OnChange(func() {
+				a.onLaunchSwitchChanged(c)
+			})
+			ui.Button(locales.LaunchConfigEdit()).Style(linkBtnStyle).OnClick(func() {
+				a.openLaunchDialog()
+			})
 			ui.Spacer()
 			ui.SelectNamed(a.envGroupFilter, a.envGroupFilterOpts, a.envGroupFilterName).
 				Label(locales.EnvGroupFilterLabel()).Style(s.Width(156))
@@ -1020,6 +1039,7 @@ func (a *App) groupRowView(c *ui.Context, g apitypes.Group) {
 }
 
 func (a *App) proxiesView(c *ui.Context) {
+	a.watchProxySelection()
 	ui.Column().Style(pagePaneStyle).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 			ui.PrimaryButton(locales.HomeAddProxy()).Style(primaryBtnStyle).OnClick(func() { a.openNewProxyDialog() })
@@ -1031,6 +1051,24 @@ func (a *App) proxiesView(c *ui.Context) {
 			ui.Text(func() string {
 				return locales.ProxyCount(len(a.visibleProxies.Get()))
 			}).Style(mutedStyle)
+		})
+
+		ui.Show(func() bool { return a.selectedProxyCount() > 0 }, func() {
+			ui.Row().Style(
+				s.Width(s.Fill), s.Padding(8, 10), s.Radius(8), s.Gap(8), s.Align(s.Center),
+				s.Background(colPrimarySoft),
+			).Children(func() {
+				ui.Text(func() string {
+					return locales.ProxySelectedCount(a.selectedProxyCount())
+				}).Style(s.FontSize(12), s.TextColor(colPrimary), s.FontWeight(s.Semibold))
+				ui.Spacer()
+				ui.PrimaryButton(locales.ProxyBatchTest()).Style(primaryBtnStyle).OnClick(func() {
+					a.batchTestSelectedProxies(c)
+				})
+				ui.Button(locales.EnvClearSelection()).Style(linkBtnStyle).OnClick(func() {
+					a.clearProxySelection()
+				})
+			})
 		})
 
 		ui.Show(func() bool { return a.proxyTestResult.Get() != "" }, func() {
@@ -1063,36 +1101,44 @@ func (a *App) proxiesView(c *ui.Context) {
 
 func (a *App) proxyTableHeader() {
 	ui.Row().Style(tableHeaderStyle).Children(func() {
+		ui.CheckboxState(a.proxySelectAll, "").Label(locales.ProxySelectAll())
 		ui.Text(locales.ColProxyName()).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
-		ui.Text(locales.ColType()).Style(s.Width(62), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
-		ui.Text(locales.ColProxyAddr()).Style(s.Width(170), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
-		ui.Text(locales.ColUsername()).Style(s.Width(90), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
-		ui.Text(locales.ColRemark()).Style(s.Width(120), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
-		ui.Text(locales.ColActions()).Style(s.Width(138), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
+		ui.Text(locales.ColType()).Style(s.Width(56), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
+		ui.Text(locales.ColProxyAddr()).Style(s.Width(150), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
+		ui.Text(locales.ColUsername()).Style(s.Width(80), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
+		ui.Text(locales.ColRemark()).Style(s.Width(90), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
+		ui.Text(locales.ColStatus()).Style(s.Width(140), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
+		ui.Text(locales.ColActions()).Style(s.Width(130), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
 	})
 }
 
 func (a *App) proxyRowView(c *ui.Context, p apitypesProxyAlias) {
 	ui.Row().Style(rowStyle, s.Hover(s.Background(colHoverBg))).Children(func() {
+		ui.Checkbox(a.proxyCheckSignal(p.ID), "").Label(locales.ProxySelectRow(p.Name))
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(p.Name).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.MaxLines(1))
 		})
-		ui.Text(p.Type).Style(s.Of(s.Width(62), s.FontSize(12), s.TextColor(colPrimary)))
-		ui.Text(net.JoinHostPort(p.Host, strconv.Itoa(p.Port))).Style(s.Of(s.Width(170), s.FontSize(12), s.MaxLines(1)))
+		ui.Text(p.Type).Style(s.Of(s.Width(56), s.FontSize(12), s.TextColor(colPrimary)))
+		ui.Text(net.JoinHostPort(p.Host, strconv.Itoa(p.Port))).Style(s.Of(s.Width(150), s.FontSize(12), s.MaxLines(1)))
 		ui.Text(func() string {
 			if p.Username != "" {
 				return p.Username
 			}
 			return "-"
-		}).Style(s.Of(s.Width(90), s.FontSize(12), s.TextColor(colMuted), s.MaxLines(1)))
+		}).Style(s.Of(s.Width(80), s.FontSize(12), s.TextColor(colMuted), s.MaxLines(1)))
 		ui.Text(func() string {
 			if p.Remark != "" {
 				return p.Remark
 			}
 			return "-"
-		}).Style(s.Of(s.Width(120), s.FontSize(12), s.TextColor(colMuted), s.MaxLines(1)))
+		}).Style(s.Of(s.Width(90), s.FontSize(12), s.TextColor(colMuted), s.MaxLines(1)))
+		ui.Text(func() string {
+			return proxyStatusText(a.proxyTestStateSignal(p.ID).Get())
+		}).Style(s.Of(s.Width(140), s.FontSize(12), s.MaxLines(1), s.Dynamic(func() s.Attr {
+			return s.TextColor(proxyStatusColor(a.proxyTestStateSignal(p.ID).Get()))
+		})))
 
-		ui.Row().Style(s.Width(138), s.Gap(2), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(130), s.Gap(2), s.Align(s.Center)).Children(func() {
 			ui.Button(locales.ActionTest()).Style(linkBtnStyle).OnClick(func() { a.testProxy(c, p) })
 			ui.Button(locales.ActionEdit()).Style(linkBtnStyle).OnClick(func() { a.openEditProxyDialog(p) })
 			ui.Button(locales.ActionDelete()).Style(dangerBtnStyle).OnClick(func() { a.askDeleteProxy(p) })
@@ -1113,8 +1159,24 @@ func (a *App) settingsView(c *ui.Context) {
 					ui.Text(locales.SettingsModeCli()).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colText))
 					ui.Text(locales.SettingsModeFixedNote()).Style(mutedStyle)
 				})
-				field(locales.SettingsExeLabel(), a.ysPath, locales.SettingsExePlaceholder(), false)
-				field(locales.SettingsProfilesLabel(), a.profilesDir, defaultProfilesDir(), false)
+				a.pathField(c, locales.SettingsExeLabel(), a.ysPath, locales.SettingsExePlaceholder(), locales.SettingsBrowseFile(), func() mygo.OpenDialogOptions {
+					return mygo.OpenDialogOptions{
+						Title:       locales.SettingsPickExeTitle(),
+						DefaultPath: strings.TrimSpace(a.ysPath.Peek()),
+						Filters:     []mygo.FileFilter{{Name: "YSbrowser", Extensions: []string{"exe"}}},
+					}
+				})
+				a.pathField(c, locales.SettingsProfilesLabel(), a.profilesDir, defaultProfilesDir(), locales.SettingsBrowseDir(), func() mygo.OpenDialogOptions {
+					start := strings.TrimSpace(a.profilesDir.Peek())
+					if start == "" {
+						start = defaultProfilesDir()
+					}
+					return mygo.OpenDialogOptions{
+						Title:       locales.SettingsPickProfilesTitle(),
+						DefaultPath: start,
+						Directory:   true,
+					}
+				})
 				ui.Text(locales.SettingsCliDesc()).Style(mutedStyle)
 				errorText(a.settingsError)
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -1504,6 +1566,35 @@ func (a *App) dialogs(c *ui.Context) {
 			})
 		})
 	})
+	ui.Dialog(a.showLaunchDialog, func(panel ui.Element) {
+		panel.Style(s.Width(560))
+		ui.Column().Style(s.Gap(14), s.Width(s.Fill)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+				ui.Text(locales.LaunchDialogTitle()).Style(s.FontSize(16), s.FontWeight(s.Bold))
+				ui.Spacer()
+				ui.Button("×").Style(linkBtnStyle).OnClick(func() { a.cancelLaunchDialog() })
+			})
+			ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+				ui.Text(locales.LaunchProxyForwardLabel()).Style(s.Of(s.Width(110), s.FontSize(13), s.TextColor(colText), s.NoShrink(true)))
+				ui.SelectNamed(a.lProxyChoice, a.launchProxyOptions, a.launchProxyOptionName).
+					Label(locales.LaunchProxyForwardLabel()).Style(s.Grow(1))
+			})
+			ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+				ui.Text(locales.LaunchDisableImages()).Style(s.Of(s.Width(110), s.FontSize(13), s.TextColor(colText), s.NoShrink(true)))
+				ui.Switch(a.lDisableImages, "").Label(locales.LaunchDisableImages())
+			})
+			ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+				ui.Text(locales.LaunchStartURL()).Style(s.Of(s.Width(110), s.FontSize(13), s.TextColor(colText), s.NoShrink(true)))
+				ui.TextInput(a.lStartURL).Placeholder(locales.LaunchStartURLPlaceholder()).
+					Label(locales.LaunchStartURL()).Style(s.Grow(1))
+			})
+			errorText(a.launchError)
+			ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Width(s.Fill)).Children(func() {
+				ui.Button(locales.CommonCancel()).Style(ghostBtnStyle).OnClick(func() { a.cancelLaunchDialog() })
+				ui.PrimaryButton(locales.CommonConfirm()).Style(primaryBtnStyle).OnClick(func() { a.saveLaunchDialog(c) })
+			})
+		})
+	})
 	ui.Dialog(a.showProxyDialog, func(panel ui.Element) {
 		panel.Style(s.Width(580))
 		ui.Column().Style(s.Gap(12), s.Width(s.Fill)).Children(func() {
@@ -1511,6 +1602,12 @@ func (a *App) dialogs(c *ui.Context) {
 				ui.Text(a.proxyDialogTitle).Style(s.FontSize(16), s.FontWeight(s.Bold))
 				ui.Spacer()
 				ui.Button("×").Style(linkBtnStyle).OnClick(func() { a.showProxyDialog.Set(false) })
+			})
+			ui.Column().Style(s.Gap(4), s.Width(s.Fill)).Children(func() {
+				ui.Text(locales.ProxyLinkLabel()).Style(labelStyle)
+				ui.TextInput(a.pLink).Placeholder(locales.ProxyLinkPlaceholder()).Label(locales.ProxyLinkLabel()).OnChange(func() {
+					a.applyProxyLink()
+				}).Style(s.Width(s.Fill))
 			})
 			field(locales.ProxyNameLabel(), a.pName, locales.ProxyNamePlaceholder(), false)
 			ui.Row().Style(s.Gap(12), s.Width(s.Fill)).Children(func() {

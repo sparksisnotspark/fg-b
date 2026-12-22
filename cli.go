@@ -65,6 +65,10 @@ type proxyExitInfo struct {
 
 type exitLookup func(ctx context.Context, p apitypes.Proxy) (proxyExitInfo, error)
 
+// chainLookup queries the exit IP through an inner proxy (optional, the
+// environment's proxy) and an outer proxy (the global forwarding proxy).
+type chainLookup func(ctx context.Context, inner, outer *apitypes.Proxy) (proxyExitInfo, error)
+
 // cdpInfo is the loopback DevTools endpoint written by Chromium to the
 // profile's DevToolsActivePort file for API-opened browsers.
 type cdpInfo struct {
@@ -225,6 +229,18 @@ func buildCLIArgs(r envRow, proxy *apitypes.Proxy) []string {
 // return a Playwright/CDP endpoint like BitBrowser's /browser/open; UI launches
 // leave it off.
 func buildCLIArgsWithOptions(r envRow, proxy *apitypes.Proxy, debug bool) []string {
+	return buildCLIArgsWithConfig(r, proxy, launchFlags{debug: debug})
+}
+
+// launchFlags are the non-environment launch settings applied on top of the
+// environment's own configuration.
+type launchFlags struct {
+	debug         bool
+	disableImages bool
+	startURL      string
+}
+
+func buildCLIArgsWithConfig(r envRow, proxy *apitypes.Proxy, opt launchFlags) []string {
 	args := []string{
 		"--no-first-run",
 		"--no-default-browser-check",
@@ -252,7 +268,10 @@ func buildCLIArgsWithOptions(r envRow, proxy *apitypes.Proxy, debug bool) []stri
 	if !hasWebRTCPolicyOverride(extra) {
 		args = append(args, defaultWebRTCPolicyArg)
 	}
-	if debug {
+	if opt.disableImages {
+		args = append(args, "--blink-settings=imagesEnabled=false")
+	}
+	if opt.debug {
 		// Port 0 picks a free loopback port; Chromium writes the chosen port
 		// and browser WebSocket path into <profile>/DevToolsActivePort.
 		args = append(args, "--remote-debugging-port=0")
@@ -263,7 +282,20 @@ func buildCLIArgsWithOptions(r envRow, proxy *apitypes.Proxy, debug bool) []stri
 			args = append(args, "--proxy-auth="+proxy.Username+":"+proxy.Password)
 		}
 	}
-	for _, u := range splitTabs(r.Tabs) {
+	tabs := splitTabs(r.Tabs)
+	if su := strings.TrimSpace(opt.startURL); su != "" {
+		has := false
+		for _, u := range tabs {
+			if u == su {
+				has = true
+				break
+			}
+		}
+		if !has {
+			tabs = append(tabs, su)
+		}
+	}
+	for _, u := range tabs {
 		args = append(args, u)
 	}
 	args = append(args, extra...)

@@ -107,6 +107,35 @@ func TestBuildCLIArgs(t *testing.T) {
 	}
 }
 
+func TestBuildCLIArgsWithGlobalLaunchConfig(t *testing.T) {
+	row := envRow{ProfileDir: "/p", Tabs: "https://a.example.com"}
+	args := buildCLIArgsWithConfig(row, nil, launchFlags{disableImages: true, startURL: "https://ipinfo.io/json"})
+	if !slices.Contains(args, "--blink-settings=imagesEnabled=false") {
+		t.Fatalf("missing disable-images flag: %v", args)
+	}
+	ai, ui := slices.Index(args, "https://a.example.com"), slices.Index(args, "https://ipinfo.io/json")
+	if ai < 0 || ui < 0 || ui < ai {
+		t.Fatalf("startup URL should be appended after environment tabs: %v", args)
+	}
+	// The startup URL is not duplicated when the environment already opens it.
+	dup := buildCLIArgsWithConfig(envRow{ProfileDir: "/p", Tabs: "https://ipinfo.io/json"}, nil,
+		launchFlags{startURL: " https://ipinfo.io/json "})
+	n := 0
+	for _, a := range dup {
+		if a == "https://ipinfo.io/json" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("startup URL duplicated: %v", dup)
+	}
+	// Without global config no global flags appear.
+	plain := buildCLIArgsWithConfig(row, nil, launchFlags{})
+	if slices.Contains(plain, "--blink-settings=imagesEnabled=false") || slices.Contains(plain, "https://ipinfo.io/json") {
+		t.Fatalf("unexpected global flags: %v", plain)
+	}
+}
+
 func TestWaitForDevToolsActivePort(t *testing.T) {
 	start := time.Now()
 	if _, err := waitForDevToolsActivePort(t.TempDir(), 120*time.Millisecond); err == nil {

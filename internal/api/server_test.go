@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -75,6 +76,87 @@ func (e *testEnv) register(email, password, tenant string) apitypes.AuthResponse
 		e.t.Fatal(err)
 	}
 	return out
+}
+
+func TestLaunchConfigSaveValidateAndDeleteProxy(t *testing.T) {
+	e := newTestEnv(t)
+	alice := e.register("launch-a@example.com", "password123", "Launch A")
+	bob := e.register("launch-b@example.com", "password123", "Launch B")
+
+	status, data := e.do("POST", "/api/proxies", alice.Token, apitypes.Proxy{
+		Name: "Outer", Type: "http", Host: "outer.test", Port: 8080,
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("create proxy: %d %s", status, data)
+	}
+	proxy := decode[apitypes.Proxy](t, data)
+
+	// Defaults on a fresh user.
+	status, data = e.do("GET", "/api/me", alice.Token, nil)
+	if status != http.StatusOK {
+		t.Fatalf("me: %d %s", status, data)
+	}
+	me := decode[apitypes.User](t, data)
+	if me.LaunchConfig.Enabled || me.LaunchConfig.ProxyMode != "off" {
+		t.Fatalf("unexpected default launch config: %+v", me.LaunchConfig)
+	}
+
+	cfg := apitypes.LaunchConfig{
+		Enabled: true, ProxyMode: "proxy", ProxyID: proxy.ID,
+		DisableImages: true, StartURL: "https://ipinfo.io/json",
+	}
+	status, data = e.do("PUT", "/api/me/launch-config", alice.Token, cfg)
+	if status != http.StatusOK {
+		t.Fatalf("save launch config: %d %s", status, data)
+	}
+	me = decode[apitypes.User](t, data)
+	if !me.LaunchConfig.Enabled || me.LaunchConfig.ProxyMode != "proxy" || me.LaunchConfig.ProxyID != proxy.ID ||
+		!me.LaunchConfig.DisableImages || me.LaunchConfig.StartURL != "https://ipinfo.io/json" {
+		t.Fatalf("launch config not saved: %+v", me.LaunchConfig)
+	}
+
+	// Validation: unknown mode, bad URL, missing proxy, another tenant's proxy.
+	if status, _ := e.do("PUT", "/api/me/launch-config", alice.Token, apitypes.LaunchConfig{ProxyMode: "bogus"}); status != http.StatusBadRequest {
+		t.Fatalf("bogus mode should be 400, got %d", status)
+	}
+	if status, _ := e.do("PUT", "/api/me/launch-config", alice.Token, apitypes.LaunchConfig{
+		ProxyMode: "off", StartURL: "ftp://example.com",
+	}); status != http.StatusBadRequest {
+		t.Fatalf("bad start URL should be 400, got %d", status)
+	}
+	if status, _ := e.do("PUT", "/api/me/launch-config", alice.Token, apitypes.LaunchConfig{ProxyMode: "proxy"}); status != http.StatusBadRequest {
+		t.Fatalf("missing proxy id should be 400, got %d", status)
+	}
+	if status, _ := e.do("PUT", "/api/me/launch-config", bob.Token, apitypes.LaunchConfig{
+		ProxyMode: "proxy", ProxyID: proxy.ID,
+	}); status != http.StatusBadRequest {
+		t.Fatalf("foreign proxy should be 400, got %d", status)
+	}
+
+	// Disabling keeps the selected configuration.
+	cfg.Enabled = false
+	status, data = e.do("PUT", "/api/me/launch-config", alice.Token, cfg)
+	if status != http.StatusOK {
+		t.Fatalf("disable launch config: %d %s", status, data)
+	}
+	me = decode[apitypes.User](t, data)
+	if me.LaunchConfig.Enabled || me.LaunchConfig.ProxyMode != "proxy" || me.LaunchConfig.ProxyID != proxy.ID ||
+		!me.LaunchConfig.DisableImages || me.LaunchConfig.StartURL != "https://ipinfo.io/json" {
+		t.Fatalf("disabling lost config: %+v", me.LaunchConfig)
+	}
+
+	// Deleting the global proxy resets forwarding to off.
+	if status, data := e.do("DELETE", fmt.Sprintf("/api/proxies/%d", proxy.ID), alice.Token, nil); status != http.StatusNoContent {
+		t.Fatalf("delete proxy: %d %s", status, data)
+	}
+	status, data = e.do("GET", "/api/me", alice.Token, nil)
+	if status != http.StatusOK {
+		t.Fatalf("me after delete: %d %s", status, data)
+	}
+	me = decode[apitypes.User](t, data)
+	if me.LaunchConfig.ProxyMode != "off" || me.LaunchConfig.ProxyID != 0 {
+		t.Fatalf("deleted proxy still referenced: %+v", me.LaunchConfig)
+	}
 }
 
 func decode[T any](t *testing.T, data []byte) T {

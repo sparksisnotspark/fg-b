@@ -898,6 +898,54 @@ func (msgs Messages) SettingsProfilesLabel() string {
 	return Catalog.Format(msgs.locale, "settingsProfilesLabel", nil)
 }
 
+// SettingsBrowseFile says "选择文件…"
+// in the language the app shows.
+func SettingsBrowseFile() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsBrowseFile() })
+}
+
+// SettingsBrowseFile says "选择文件…"
+// in the language of msgs.
+func (msgs Messages) SettingsBrowseFile() string {
+	return Catalog.Format(msgs.locale, "settingsBrowseFile", nil)
+}
+
+// SettingsBrowseDir says "选择目录…"
+// in the language the app shows.
+func SettingsBrowseDir() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsBrowseDir() })
+}
+
+// SettingsBrowseDir says "选择目录…"
+// in the language of msgs.
+func (msgs Messages) SettingsBrowseDir() string {
+	return Catalog.Format(msgs.locale, "settingsBrowseDir", nil)
+}
+
+// SettingsPickExeTitle says "选择 YSbrowser 可执行文件"
+// in the language the app shows.
+func SettingsPickExeTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsPickExeTitle() })
+}
+
+// SettingsPickExeTitle says "选择 YSbrowser 可执行文件"
+// in the language of msgs.
+func (msgs Messages) SettingsPickExeTitle() string {
+	return Catalog.Format(msgs.locale, "settingsPickExeTitle", nil)
+}
+
+// SettingsPickProfilesTitle says "选择 Profiles 根目录"
+// in the language the app shows.
+func SettingsPickProfilesTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsPickProfilesTitle() })
+}
+
+// SettingsPickProfilesTitle says "选择 Profiles 根目录"
+// in the language of msgs.
+func (msgs Messages) SettingsPickProfilesTitle() string {
+	return Catalog.Format(msgs.locale, "settingsPickProfilesTitle", nil)
+}
+
 // SettingsCliDesc says "直接以命令行启动魔改版 YSbrowser：每个环境独立的 --user-data-dir，配合 --fpseed、--timezone…"
 // in the language the app shows.
 func SettingsCliDesc() string {
@@ -920,6 +968,210 @@ func SettingsSaveRefresh() string {
 // in the language of msgs.
 func (msgs Messages) SettingsSaveRefresh() string {
 	return Catalog.Format(msgs.locale, "settingsSaveRefresh", nil)
+}
+
+// LaunchGlobalConfig says "全局配置"
+// in the language the app shows.
+func LaunchGlobalConfig() string {
+	return i18n.Say(func(l string) string { return In(l).LaunchGlobalConfig() })
+}
+
+// LaunchGlobalConfig says "全局配置"
+// in the language of msgs.
+func (msgs Messages) LaunchGlobalConfig() string {
+	return Catalog.Format(msgs.locale, "launchGlobalConfig", nil)
+}
+
+// LaunchConfigEdit says "配置"
+// in the language the app shows.
+func LaunchConfigEdit() string {
+	return i18n.Say(func(l string) string { return In(l).LaunchConfigEdit() })
+}
+
+// LaunchConfigEdit says "配置"
+// in the language of msgs.
+func (msgs Messages) LaunchConfigEdit() string {
+	return Catalog.Format(msgs.locale, "launchConfigEdit", nil)
+}
+
+// LaunchDialogTitle says "全局启动配置"
+// in the language the app shows.
+func LaunchDialogTitle() string {
+	return i18n.Say(func(l string) string { return In(l).LaunchDialogTitle() })
+}
+
+// LaunchDialogTitle says "全局启动配置"
+// in the language of msgs.
+func (msgs Messages) LaunchDialogTitle() string {
+	return Catalog.Format(msgs.locale, "launchDialogTitle", nil)
+}
+
+// LaunchProxyForwardLabel says "代理转发"
+// in the language the app shows.
+func LaunchProxyForwardLabel() string {
+	return i18n.Say(func(l string) string { return In(l).LaunchProxyForwardLabel() })
+}
+
+// LaunchProxyForwardLabel says "代理转发"
+// in the language of msgs.
+func (msgs Messages) LaunchProxyForwardLabel() string {
+	return Catalog.Format(msgs.locale, "launchProxyForwardLabel", nil)
+}
+
+// LaunchProxyForwardOff says "不使用"
+// in the language the app shows.
+func LaunchProxyForwardOff() string {
+	return i18n.Say(func(l string) string { return In(l).LaunchProxyForwardOff() })
+}
+
+// LaunchProxyForwardOff says "不使用"
+// in the language of msgs.
+func (msgs Messages) LaunchProxyForwardOff() string {
+	return Catalog.Format(msgs.locale, "launchProxyForwardOff", nil)
+}
+
+// LaunchProxyForwardSystem says "系统代理"
+// in the language the app shows.
+func LaunchProxyForwardSystem() string {
+	return i18n.Say(func(l string) string { return In(l).LaunchProxyForwardSystem() })
+}
+
+// LaunchProxyForwardSystem says "系统代理"
+// in the language of msgs.
+func (msgs Messages) LaunchProxyForwardSystem() string {
+	return Catalog.Format(msgs.locale, "launchProxyForwardSystem", nil)
+}
+
+// LaunchProxyDeleted says "已删除的代理"
+// in the language the app shows.
+func LaunchProxyDeleted() string {
+	return i18n.Say(func(l string) string { return In(l).LaunchProxyDeleted() })
+}
+
+// LaunchProxyDeleted says "已删除的代理"
+// in the language of msgs.
+func (msgs Messages) LaunchProxyDeleted() string {
+	return Catalog.Format(msgs.locale, "launchProxyDeleted", nil)
+}
+
+// LaunchDisableImages says "禁用图片"
+// in the language the app shows.
+func LaunchDisableImages() string {
+	return i18n.Say(func(l string) string { return In(l).LaunchDisableImages() })
+}
+
+// LaunchDisableImages says "禁用图片"
+// in the language of msgs.
+func (msgs Messages) LaunchDisableImages() string {
+	return Catalog.Format(msgs.locale, "launchDisableImages", nil)
+}
+
+// LaunchStartURL says "启动访问地址"
+// in the language the app shows.
+func LaunchStartURL() string {
+	return i18n.Say(func(l string) string { return In(l).LaunchStartURL() })
+}
+
+// LaunchStartURL says "启动访问地址"
+// in the language of msgs.
+func (msgs Messages) LaunchStartURL() string {
+	return Catalog.Format(msgs.locale, "launchStartURL", nil)
+}
+
+// LaunchStartURLPlaceholder says "https://ipinfo.io/json"
+// in the language the app shows.
+func LaunchStartURLPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).LaunchStartURLPlaceholder() })
+}
+
+// LaunchStartURLPlaceholder says "https://ipinfo.io/json"
+// in the language of msgs.
+func (msgs Messages) LaunchStartURLPlaceholder() string {
+	return Catalog.Format(msgs.locale, "launchStartURLPlaceholder", nil)
+}
+
+// LaunchErrURL says "启动访问地址需以 http:// 或 https:// 开头"
+// in the language the app shows.
+func LaunchErrURL() string {
+	return i18n.Say(func(l string) string { return In(l).LaunchErrURL() })
+}
+
+// LaunchErrURL says "启动访问地址需以 http:// 或 https:// 开头"
+// in the language of msgs.
+func (msgs Messages) LaunchErrURL() string {
+	return Catalog.Format(msgs.locale, "launchErrURL", nil)
+}
+
+// LaunchSystemProxyError says "无法使用系统代理：{error}"
+// in the language the app shows.
+func LaunchSystemProxyError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).LaunchSystemProxyError(error) })
+}
+
+// LaunchSystemProxyError says "无法使用系统代理：{error}"
+// in the language of msgs.
+func (msgs Messages) LaunchSystemProxyError(error string) string {
+	return Catalog.Format(msgs.locale, "launchSystemProxyError", map[string]any{"error": error})
+}
+
+// LaunchProxyMissing says "所选全局代理不存在，请重新选择"
+// in the language the app shows.
+func LaunchProxyMissing() string {
+	return i18n.Say(func(l string) string { return In(l).LaunchProxyMissing() })
+}
+
+// LaunchProxyMissing says "所选全局代理不存在，请重新选择"
+// in the language of msgs.
+func (msgs Messages) LaunchProxyMissing() string {
+	return Catalog.Format(msgs.locale, "launchProxyMissing", nil)
+}
+
+// LaunchChainFailed says "全局代理转发启动失败：{error}"
+// in the language the app shows.
+func LaunchChainFailed(error string) string {
+	return i18n.Say(func(l string) string { return In(l).LaunchChainFailed(error) })
+}
+
+// LaunchChainFailed says "全局代理转发启动失败：{error}"
+// in the language of msgs.
+func (msgs Messages) LaunchChainFailed(error string) string {
+	return Catalog.Format(msgs.locale, "launchChainFailed", map[string]any{"error": error})
+}
+
+// ToastLaunchConfigSaved says "全局启动配置已保存"
+// in the language the app shows.
+func ToastLaunchConfigSaved() string {
+	return i18n.Say(func(l string) string { return In(l).ToastLaunchConfigSaved() })
+}
+
+// ToastLaunchConfigSaved says "全局启动配置已保存"
+// in the language of msgs.
+func (msgs Messages) ToastLaunchConfigSaved() string {
+	return Catalog.Format(msgs.locale, "toastLaunchConfigSaved", nil)
+}
+
+// ToastLaunchConfigOff says "已关闭全局配置"
+// in the language the app shows.
+func ToastLaunchConfigOff() string {
+	return i18n.Say(func(l string) string { return In(l).ToastLaunchConfigOff() })
+}
+
+// ToastLaunchConfigOff says "已关闭全局配置"
+// in the language of msgs.
+func (msgs Messages) ToastLaunchConfigOff() string {
+	return Catalog.Format(msgs.locale, "toastLaunchConfigOff", nil)
+}
+
+// ToastLaunchConfigFailed says "保存全局启动配置失败：{error}"
+// in the language the app shows.
+func ToastLaunchConfigFailed(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastLaunchConfigFailed(error) })
+}
+
+// ToastLaunchConfigFailed says "保存全局启动配置失败：{error}"
+// in the language of msgs.
+func (msgs Messages) ToastLaunchConfigFailed(error string) string {
+	return Catalog.Format(msgs.locale, "toastLaunchConfigFailed", map[string]any{"error": error})
 }
 
 // SettingsReady says "● 就绪"
@@ -2530,6 +2782,30 @@ func (msgs Messages) ProxyDialogEdit() string {
 	return Catalog.Format(msgs.locale, "proxyDialogEdit", nil)
 }
 
+// ProxyLinkLabel says "代理链接（粘贴自动解析）"
+// in the language the app shows.
+func ProxyLinkLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ProxyLinkLabel() })
+}
+
+// ProxyLinkLabel says "代理链接（粘贴自动解析）"
+// in the language of msgs.
+func (msgs Messages) ProxyLinkLabel() string {
+	return Catalog.Format(msgs.locale, "proxyLinkLabel", nil)
+}
+
+// ProxyLinkPlaceholder says "socks5://用户名:密码@主机:端口"
+// in the language the app shows.
+func ProxyLinkPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).ProxyLinkPlaceholder() })
+}
+
+// ProxyLinkPlaceholder says "socks5://用户名:密码@主机:端口"
+// in the language of msgs.
+func (msgs Messages) ProxyLinkPlaceholder() string {
+	return Catalog.Format(msgs.locale, "proxyLinkPlaceholder", nil)
+}
+
 // ProxyNameLabel says "代理名称（选填）"
 // in the language the app shows.
 func ProxyNameLabel() string {
@@ -2684,6 +2960,138 @@ func ProxyTestButton() string {
 // in the language of msgs.
 func (msgs Messages) ProxyTestButton() string {
 	return Catalog.Format(msgs.locale, "proxyTestButton", nil)
+}
+
+// ProxySelectAll says "全选"
+// in the language the app shows.
+func ProxySelectAll() string {
+	return i18n.Say(func(l string) string { return In(l).ProxySelectAll() })
+}
+
+// ProxySelectAll says "全选"
+// in the language of msgs.
+func (msgs Messages) ProxySelectAll() string {
+	return Catalog.Format(msgs.locale, "proxySelectAll", nil)
+}
+
+// ProxySelectRow says "选择代理 {name}"
+// in the language the app shows.
+func ProxySelectRow(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ProxySelectRow(name) })
+}
+
+// ProxySelectRow says "选择代理 {name}"
+// in the language of msgs.
+func (msgs Messages) ProxySelectRow(name string) string {
+	return Catalog.Format(msgs.locale, "proxySelectRow", map[string]any{"name": name})
+}
+
+// ProxySelectedCount says "已选择 {count} 个代理"
+// in the language the app shows.
+func ProxySelectedCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ProxySelectedCount(count) })
+}
+
+// ProxySelectedCount says "已选择 {count} 个代理"
+// in the language of msgs.
+func (msgs Messages) ProxySelectedCount(count int) string {
+	return Catalog.Format(msgs.locale, "proxySelectedCount", map[string]any{"count": count})
+}
+
+// ProxyBatchTest says "测试选中"
+// in the language the app shows.
+func ProxyBatchTest() string {
+	return i18n.Say(func(l string) string { return In(l).ProxyBatchTest() })
+}
+
+// ProxyBatchTest says "测试选中"
+// in the language of msgs.
+func (msgs Messages) ProxyBatchTest() string {
+	return Catalog.Format(msgs.locale, "proxyBatchTest", nil)
+}
+
+// ProxyStatusTesting says "测试中…"
+// in the language the app shows.
+func ProxyStatusTesting() string {
+	return i18n.Say(func(l string) string { return In(l).ProxyStatusTesting() })
+}
+
+// ProxyStatusTesting says "测试中…"
+// in the language of msgs.
+func (msgs Messages) ProxyStatusTesting() string {
+	return Catalog.Format(msgs.locale, "proxyStatusTesting", nil)
+}
+
+// ProxyStatusOk says "● 成功"
+// in the language the app shows.
+func ProxyStatusOk() string {
+	return i18n.Say(func(l string) string { return In(l).ProxyStatusOk() })
+}
+
+// ProxyStatusOk says "● 成功"
+// in the language of msgs.
+func (msgs Messages) ProxyStatusOk() string {
+	return Catalog.Format(msgs.locale, "proxyStatusOk", nil)
+}
+
+// ProxyStatusOkDetail says "● 成功 · {detail}"
+// in the language the app shows.
+func ProxyStatusOkDetail(detail string) string {
+	return i18n.Say(func(l string) string { return In(l).ProxyStatusOkDetail(detail) })
+}
+
+// ProxyStatusOkDetail says "● 成功 · {detail}"
+// in the language of msgs.
+func (msgs Messages) ProxyStatusOkDetail(detail string) string {
+	return Catalog.Format(msgs.locale, "proxyStatusOkDetail", map[string]any{"detail": detail})
+}
+
+// ProxyStatusFail says "● 失败"
+// in the language the app shows.
+func ProxyStatusFail() string {
+	return i18n.Say(func(l string) string { return In(l).ProxyStatusFail() })
+}
+
+// ProxyStatusFail says "● 失败"
+// in the language of msgs.
+func (msgs Messages) ProxyStatusFail() string {
+	return Catalog.Format(msgs.locale, "proxyStatusFail", nil)
+}
+
+// ProxyStatusFailDetail says "● 失败 · {error}"
+// in the language the app shows.
+func ProxyStatusFailDetail(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ProxyStatusFailDetail(error) })
+}
+
+// ProxyStatusFailDetail says "● 失败 · {error}"
+// in the language of msgs.
+func (msgs Messages) ProxyStatusFailDetail(error string) string {
+	return Catalog.Format(msgs.locale, "proxyStatusFailDetail", map[string]any{"error": error})
+}
+
+// ProxyStatusUntested says "-"
+// in the language the app shows.
+func ProxyStatusUntested() string {
+	return i18n.Say(func(l string) string { return In(l).ProxyStatusUntested() })
+}
+
+// ProxyStatusUntested says "-"
+// in the language of msgs.
+func (msgs Messages) ProxyStatusUntested() string {
+	return Catalog.Format(msgs.locale, "proxyStatusUntested", nil)
+}
+
+// ProxyBatchTestSummary says "测试完成：成功 {ok} 个，失败 {fail} 个"
+// in the language the app shows.
+func ProxyBatchTestSummary(ok int, fail int) string {
+	return i18n.Say(func(l string) string { return In(l).ProxyBatchTestSummary(ok, fail) })
+}
+
+// ProxyBatchTestSummary says "测试完成：成功 {ok} 个，失败 {fail} 个"
+// in the language of msgs.
+func (msgs Messages) ProxyBatchTestSummary(ok int, fail int) string {
+	return Catalog.Format(msgs.locale, "proxyBatchTestSummary", map[string]any{"ok": ok, "fail": fail})
 }
 
 // ProxyRemarkLabel says "备注（可选）"

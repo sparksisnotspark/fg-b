@@ -56,6 +56,48 @@ func (a *App) postUI(fn func()) {
 	}
 }
 
+// snapshotLaunchConfig records the saved global launch config for background
+// readers (built-in API launches and proxy tests).
+func (a *App) snapshotLaunchConfig(cfg apitypes.LaunchConfig) {
+	a.snapshotMu.Lock()
+	a.snapLaunch = normalizeLaunchConfig(cfg)
+	a.snapshotMu.Unlock()
+}
+
+// readLaunchSnapshot returns the global launch config and current proxies.
+func (a *App) readLaunchSnapshot() (apitypes.LaunchConfig, []apitypes.Proxy) {
+	a.snapshotMu.RLock()
+	defer a.snapshotMu.RUnlock()
+	proxies := make([]apitypes.Proxy, len(a.snapProxies))
+	copy(proxies, a.snapProxies)
+	return a.snapLaunch, proxies
+}
+
+// resolveGlobalOuter resolves the global proxy-forwarding setting into one
+// outer proxy: a stored proxy record or the Windows system proxy. It returns
+// nil when forwarding is disabled.
+func resolveGlobalOuter(cfg apitypes.LaunchConfig, proxies []apitypes.Proxy) (*apitypes.Proxy, error) {
+	if !cfg.Enabled {
+		return nil, nil
+	}
+	switch cfg.ProxyMode {
+	case "system":
+		p, err := systemProxy()
+		if err != nil {
+			return nil, errors.New(locales.LaunchSystemProxyError(err.Error()))
+		}
+		return p, nil
+	case "proxy":
+		if p, ok := findProxyByID(proxies, cfg.ProxyID); ok {
+			cp := p
+			return &cp, nil
+		}
+		return nil, errors.New(locales.LaunchProxyMissing())
+	default:
+		return nil, nil
+	}
+}
+
 // snapshotUser records the saved CLI launch settings for the built-in API.
 func (a *App) snapshotUser(u apitypes.User) {
 	a.snapshotMu.Lock()
@@ -130,9 +172,13 @@ func (a *App) launchCLIProcessWithOptions(row envRow, exePath string, proxy *api
 		return cliLaunchResult{}, errBrowserRunning
 	}
 	committed := false
+	var relay *localRelay
 	defer func() {
 		if !committed {
 			a.procs.cancel(row.RecordID)
+			if relay != nil {
+				_ = relay.Close()
+			}
 		}
 	}()
 	if err := ensureProfileDir(row.ProfileDir); err != nil {
@@ -143,17 +189,41 @@ func (a *App) launchCLIProcessWithOptions(row envRow, exePath string, proxy *api
 		// mistaken for the new process's endpoint.
 		_ = os.Remove(filepath.Join(row.ProfileDir, "DevToolsActivePort"))
 	}
-	args := buildCLIArgsWithOptions(row, proxy, debug)
+
+	cfg, proxies := a.readLaunchSnapshot()
+	outer, err := resolveGlobalOuter(cfg, proxies)
+	if err != nil {
+		return cliLaunchResult{}, err
+	}
+	browserProxy := proxy
+	if outer != nil {
+		rl, rerr := startLocalRelay(proxy, outer)
+		if rerr != nil {
+			return cliLaunchResult{}, errors.New(locales.LaunchChainFailed(rerr.Error()))
+		}
+		relay = rl
+		browserProxy = &apitypes.Proxy{Type: "socks5", Host: "127.0.0.1", Port: rl.Port()}
+	}
+	flags := launchFlags{debug: debug}
+	if cfg.Enabled {
+		flags.disableImages = cfg.DisableImages
+		flags.startURL = cfg.StartURL
+	}
+	args := buildCLIArgsWithConfig(row, browserProxy, flags)
 	p, err := a.startProc(exePath, args)
 	if err != nil {
 		return cliLaunchResult{}, errors.New(locales.RuntimeStartFailed(friendlyErr(err)))
 	}
 	a.procs.set(row.RecordID, p)
 	committed = true
+	if relay != nil {
+		a.relays.set(row.RecordID, relay)
+	}
 
 	api := a.api
 	go func() {
 		_ = p.Wait()
+		a.relays.close(row.RecordID)
 		a.procs.remove(row.RecordID, p)
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -176,7 +246,14 @@ func (a *App) launchCLIProcessWithOptions(row envRow, exePath string, proxy *api
 	a.postUI(func() { a.setEnvStatusByRecord(row.RecordID, 1, "") })
 
 	info := proxyExitInfo{}
-	if proxy != nil {
+	if outer != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		got, ierr := a.lookupChain(ctx, proxy, outer)
+		cancel()
+		if ierr == nil && got.IP != "" {
+			info = got
+		}
+	} else if proxy != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		got, ierr := a.lookupExit(ctx, *proxy)
 		cancel()

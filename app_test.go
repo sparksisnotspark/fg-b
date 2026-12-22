@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"fg-b/internal/api"
@@ -493,6 +495,216 @@ func TestValidateProxyForm(t *testing.T) {
 	}
 	if _, err := validateProxyForm("n", "ftp", "h", "8080", "", "", ""); err == nil {
 		t.Fatalf("ftp should fail")
+	}
+}
+
+func TestParseProxyLink(t *testing.T) {
+	cases := []struct {
+		raw                   string
+		typ, host, port, u, p string
+		ok                    bool
+	}{
+		{"socks5://4tgulp3dms491f5:idzlar@66.93.84.147:7778", "socks5", "66.93.84.147", "7778", "4tgulp3dms491f5", "idzlar", true},
+		{"http://user:p%40ss@proxy.test:8080", "http", "proxy.test", "8080", "user", "p@ss", true},
+		{"https://u:p@127.0.0.1:443", "http", "127.0.0.1", "443", "u", "p", true},
+		{"socks5://host.test:1080:user:pass", "socks5", "host.test", "1080", "user", "pass", true},
+		{"http://host.test:8080", "http", "host.test", "8080", "", "", true},
+		{"user:pass@host.test:3128", "", "host.test", "3128", "user", "pass", true},
+		{"host.test:3128:u:p", "", "host.test", "3128", "u", "p", true},
+		{"socks5://u:p@[2001:db8::1]:1080", "socks5", "2001:db8::1", "1080", "u", "p", true},
+		{"", "", "", "", "", "", false},
+		{"socks5://u:p@host:notaport", "", "", "", "", "", false},
+		{"ftp://u:p@host:21", "", "", "", "", "", false},
+		{"socks5://u:p@host", "", "", "", "", "", false},
+	}
+	for _, c := range cases {
+		typ, host, port, u, p, ok := parseProxyLink(c.raw)
+		if ok != c.ok || typ != c.typ || host != c.host || port != c.port || u != c.u || p != c.p {
+			t.Errorf("parseProxyLink(%q) = %q %q %q %q %q %v, want %q %q %q %q %q %v",
+				c.raw, typ, host, port, u, p, ok, c.typ, c.host, c.port, c.u, c.p, c.ok)
+		}
+	}
+}
+
+func TestAddProxyLinkAutoFill(t *testing.T) {
+	a := newTestApp()
+	a.SetExec(func(f func()) { f() })
+	u := apitypes.User{ID: 1, Email: "alice@example.com", TenantName: "Alice Co", YSMode: "cli"}
+	a.user.Set(&u)
+	a.loggedIn.Set(true)
+	tt := ui.NewTester(a.view, 1120, 1000)
+	defer tt.Close()
+	a.tab.Set(1)
+	tt.Frame()
+	if err := tt.Click("添加代理"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("代理链接（粘贴自动解析）"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("socks5://4tgulp3dms491f5:idzlar@66.93.84.147:7778")
+	if a.pType.Peek() != "socks5" || a.pHost.Peek() != "66.93.84.147" || a.pPort.Peek() != "7778" ||
+		a.pUser.Peek() != "4tgulp3dms491f5" || a.pPass.Peek() != "idzlar" {
+		t.Fatalf("link not parsed into fields: type=%q host=%q port=%q user=%q pass=%q",
+			a.pType.Peek(), a.pHost.Peek(), a.pPort.Peek(), a.pUser.Peek(), a.pPass.Peek())
+	}
+	p, err := validateProxyForm("x", a.pType.Peek(), a.pHost.Peek(), a.pPort.Peek(), a.pUser.Peek(), a.pPass.Peek(), "")
+	if err != nil {
+		t.Fatalf("filled fields invalid: %v", err)
+	}
+	if p.Host != "66.93.84.147" || p.Port != 7778 || p.Username != "4tgulp3dms491f5" || p.Password != "idzlar" {
+		t.Fatalf("unexpected parsed proxy: %+v", p)
+	}
+}
+
+func TestProxyMultiSelectBatchTestStatus(t *testing.T) {
+	a := newTestApp()
+	a.SetExec(func(f func()) { f() })
+	u := apitypes.User{ID: 1, Email: "alice@example.com", TenantName: "Alice Co", YSMode: "cli"}
+	a.user.Set(&u)
+	a.loggedIn.Set(true)
+	proxies := []apitypes.Proxy{
+		{ID: 11, Name: "Good", Type: "http", Host: "good.test", Port: 8080},
+		{ID: 12, Name: "Bad", Type: "http", Host: "bad.test", Port: 8080},
+		{ID: 13, Name: "Other", Type: "socks5", Host: "other.test", Port: 1080},
+	}
+	a.applyProxies(proxies)
+	var tested []string
+	var mu sync.Mutex
+	a.lookupExit = func(ctx context.Context, p apitypes.Proxy) (proxyExitInfo, error) {
+		mu.Lock()
+		tested = append(tested, p.Name)
+		mu.Unlock()
+		if p.Host == "bad.test" {
+			return proxyExitInfo{}, errors.New("connection refused")
+		}
+		return proxyExitInfo{IP: "203.0.113.9", Location: "Seattle, US"}, nil
+	}
+
+	tt := ui.NewTester(a.view, 1200, 800)
+	defer tt.Close()
+	a.tab.Set(1)
+	tt.Frame()
+	if !tt.HasText("Good") || !tt.HasText("Bad") || !tt.HasText("Other") {
+		t.Fatalf("proxies not listed: %v", tt.Texts())
+	}
+
+	// Pick two proxies via their row checkboxes.
+	if err := tt.Click("选择代理 Good"); err != nil {
+		t.Fatalf("select Good: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("选择代理 Bad"); err != nil {
+		t.Fatalf("select Bad: %v", err)
+	}
+	tt.Frame()
+	if a.selectedProxyCount() != 2 {
+		t.Fatalf("selected count = %d, want 2", a.selectedProxyCount())
+	}
+	if !tt.HasText("已选择 2 个代理") || !tt.HasText("测试选中") {
+		t.Fatalf("selection bar missing: %v", tt.Texts())
+	}
+
+	if err := tt.Click("测试选中"); err != nil {
+		t.Fatalf("click batch test: %v", err)
+	}
+	if !drain(tt, func() bool {
+		return a.proxyTestStateSignal(11).Peek().Status == testStateOK &&
+			a.proxyTestStateSignal(12).Peek().Status == testStateFail
+	}) {
+		t.Fatalf("batch results not applied: good=%+v bad=%+v",
+			a.proxyTestStateSignal(11).Peek(), a.proxyTestStateSignal(12).Peek())
+	}
+	if a.proxyTestStateSignal(13).Peek().Status != "" {
+		t.Fatalf("unselected proxy should not be tested: %+v", a.proxyTestStateSignal(13).Peek())
+	}
+	mu.Lock()
+	if len(tested) != 2 || !slices.Contains(tested, "Good") || !slices.Contains(tested, "Bad") {
+		t.Fatalf("tested = %v, want Good and Bad", tested)
+	}
+	mu.Unlock()
+	if !drain(tt, func() bool {
+		return tt.HasText("● 成功 · 203.0.113.9, Seattle, US") && tt.HasText("● 失败 · connection refused")
+	}) {
+		t.Fatalf("row status texts missing: %v", tt.Texts())
+	}
+	if st := a.proxyTestStateSignal(11).Peek(); proxyStatusColor(st) != colSuccess {
+		t.Fatalf("success status should be green")
+	}
+	if st := a.proxyTestStateSignal(12).Peek(); proxyStatusColor(st) != colDanger {
+		t.Fatalf("failure status should be red")
+	}
+
+	// Clear selection, then header select-all picks every visible proxy.
+	if err := tt.Click("取消选择"); err != nil {
+		t.Fatalf("clear selection: %v", err)
+	}
+	tt.Frame()
+	if a.selectedProxyCount() != 0 || tt.HasText("测试选中") {
+		t.Fatalf("selection not cleared")
+	}
+	if err := tt.Click("全选"); err != nil {
+		t.Fatalf("select all: %v", err)
+	}
+	tt.Frame()
+	if a.selectedProxyCount() != 3 {
+		t.Fatalf("select all count = %d, want 3", a.selectedProxyCount())
+	}
+
+	// The single-row test writes the same row status.
+	if err := tt.Click("取消选择"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	a.proxyTestStateSignal(11).Set(proxyTestState{})
+	tt.Frame()
+	if err := tt.Click("测试"); err != nil {
+		t.Fatalf("row test: %v", err)
+	}
+	if !drain(tt, func() bool { return a.proxyTestStateSignal(11).Peek().Status == testStateOK }) {
+		t.Fatal("row test result not applied")
+	}
+}
+
+func TestProxyBatchTestUsesGlobalForwarding(t *testing.T) {
+	a := newTestApp()
+	a.SetExec(func(f func()) { f() })
+	u := apitypes.User{ID: 1, Email: "alice@example.com", TenantName: "Alice Co", YSMode: "cli"}
+	a.user.Set(&u)
+	a.loggedIn.Set(true)
+	inner := apitypes.Proxy{ID: 21, Name: "Inner", Type: "socks5", Host: "inner.test", Port: 1080}
+	outer := apitypes.Proxy{ID: 22, Name: "Outer", Type: "http", Host: "outer.test", Port: 8080}
+	a.applyProxies([]apitypes.Proxy{inner, outer})
+	a.applyLaunchConfig(apitypes.LaunchConfig{Enabled: true, ProxyMode: "proxy", ProxyID: outer.ID})
+
+	var chainCalled bool
+	var gotInner, gotOuter string
+	a.lookupChain = func(ctx context.Context, in, out *apitypes.Proxy) (proxyExitInfo, error) {
+		chainCalled = true
+		gotInner, gotOuter = in.Host, out.Host
+		return proxyExitInfo{IP: "198.51.100.1"}, nil
+	}
+	a.lookupExit = func(ctx context.Context, p apitypes.Proxy) (proxyExitInfo, error) {
+		t.Fatalf("single lookup should not run when global forwarding is enabled")
+		return proxyExitInfo{}, nil
+	}
+	tt := ui.NewTester(a.view, 1200, 800)
+	defer tt.Close()
+	a.tab.Set(1)
+	tt.Frame()
+	if err := tt.Click("选择代理 Inner"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("测试选中"); err != nil {
+		t.Fatal(err)
+	}
+	if !drain(tt, func() bool { return a.proxyTestStateSignal(inner.ID).Peek().Status == testStateOK }) {
+		t.Fatal("chained batch test did not finish")
+	}
+	if !chainCalled || gotInner != "inner.test" || gotOuter != "outer.test" {
+		t.Fatalf("lookupChain called=%v inner=%q outer=%q", chainCalled, gotInner, gotOuter)
 	}
 }
 
@@ -1689,6 +1901,8 @@ func TestSettingsShowsFixedCLIModeOnly(t *testing.T) {
 		"当前仅支持命令行模式；本项目内建 API 模式与它同时运行，无需切换。",
 		"YSbrowser 执行文件路径",
 		"Profiles 根目录（可选）",
+		"选择文件…",
+		"选择目录…",
 		"保存并刷新",
 		"内建 API 模式",
 	} {
@@ -1704,6 +1918,314 @@ func TestSettingsShowsFixedCLIModeOnly(t *testing.T) {
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("untracked reads: %v", u)
 	}
+}
+
+func TestSettingsPathBrowseButtons(t *testing.T) {
+	a := newTestApp()
+	a.SetExec(func(f func()) { f() })
+	u := apitypes.User{ID: 1, Email: "alice@example.com", TenantName: "Alice Co", YSMode: "cli", YSPath: `C:\old\chrome.exe`, ProfilesDir: `C:\old\profiles`}
+	a.user.Set(&u)
+	a.loggedIn.Set(true)
+	a.ysPath.Set(u.YSPath)
+	a.profilesDir.Set(u.ProfilesDir)
+	a.tab.Set(2)
+
+	var got []mygo.OpenDialogOptions
+	paths := []string{`C:\YSbrowser\YSbrowser.exe`, `D:\profiles`}
+	a.openDialog = func(opts mygo.OpenDialogOptions) ([]string, error) {
+		got = append(got, opts)
+		if len(paths) == 0 {
+			return nil, nil
+		}
+		p := paths[0]
+		paths = paths[1:]
+		return []string{p}, nil
+	}
+
+	tt := ui.NewTester(a.view, 1120, 1000)
+	defer tt.Close()
+	tt.Frame()
+
+	if err := tt.Click("选择文件…"); err != nil {
+		t.Fatalf("click browse file: %v", err)
+	}
+	tt.Frame()
+	if len(got) != 1 {
+		t.Fatalf("expected 1 dialog call, got %d", len(got))
+	}
+	if got[0].Directory || got[0].Title != "选择 YSbrowser 可执行文件" || got[0].DefaultPath != `C:\old\chrome.exe` {
+		t.Fatalf("unexpected file dialog options: %+v", got[0])
+	}
+	if len(got[0].Filters) != 1 || len(got[0].Filters[0].Extensions) != 1 || got[0].Filters[0].Extensions[0] != "exe" {
+		t.Fatalf("unexpected file dialog filters: %+v", got[0].Filters)
+	}
+	if a.ysPath.Get() != `C:\YSbrowser\YSbrowser.exe` {
+		t.Fatalf("ysPath = %q", a.ysPath.Get())
+	}
+
+	tt.Frame()
+	if err := tt.Click("选择目录…"); err != nil {
+		t.Fatalf("click browse dir: %v", err)
+	}
+	tt.Frame()
+	if len(got) != 2 {
+		t.Fatalf("expected 2 dialog calls, got %d", len(got))
+	}
+	if !got[1].Directory || got[1].Title != "选择 Profiles 根目录" || got[1].DefaultPath != `C:\old\profiles` {
+		t.Fatalf("unexpected directory dialog options: %+v", got[1])
+	}
+	if a.profilesDir.Get() != `D:\profiles` {
+		t.Fatalf("profilesDir = %q", a.profilesDir.Get())
+	}
+
+	// Cancel keeps the existing value.
+	paths = nil
+	tt.Frame()
+	if err := tt.Click("选择目录…"); err != nil {
+		t.Fatalf("click browse dir (cancel): %v", err)
+	}
+	tt.Frame()
+	if a.profilesDir.Get() != `D:\profiles` {
+		t.Fatalf("cancel changed profilesDir to %q", a.profilesDir.Get())
+	}
+}
+
+func TestGlobalLaunchConfigDialogAndPersist(t *testing.T) {
+	sessionDirOverride = t.TempDir()
+	t.Cleanup(func() { sessionDirOverride = "" })
+	st, err := store.Open(filepath.Join(t.TempDir(), "api.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(api.New(st))
+	t.Cleanup(func() {
+		srv.Close()
+		st.Close()
+	})
+	ctx := context.Background()
+	cl := newClient(srv.URL, "")
+	auth, err := cl.Register(ctx, "launchcfg@example.com", "password123", "Launch Co")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl.SetToken(auth.Token)
+	proxy, err := cl.CreateProxy(ctx, apitypes.Proxy{Name: "JP-Outer", Type: "http", Host: "jp.proxy.test", Port: 8080})
+	if err != nil {
+		t.Fatal(err)
+	}
+	me, err := cl.Me(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a := newTestApp()
+	a.SetExec(func(f func()) { f() })
+	a.api = cl
+	a.serverURL.Set(srv.URL)
+	a.applyUser(me)
+	a.applyProxies([]apitypes.Proxy{proxy})
+	a.loggedIn.Set(true)
+	a.tab.Set(0)
+
+	tt := ui.NewTester(a.view, 1200, 800)
+	defer tt.Close()
+	tt.Frame()
+	if !tt.HasText("全局配置") {
+		t.Fatalf("global config switch not shown: %v", tt.Texts())
+	}
+
+	// Open the dialog from the toolbar config button.
+	if err := tt.Click("配置"); err != nil {
+		t.Fatalf("click config: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{"全局启动配置", "代理转发", "禁用图片", "启动访问地址"} {
+		if !tt.HasText(want) {
+			t.Fatalf("launch dialog missing %q: %v", want, tt.Texts())
+		}
+	}
+
+	choice := "proxy:" + strconv.FormatInt(proxy.ID, 10)
+	a.lProxyChoice.Set(choice)
+	a.lDisableImages.Set(true)
+	a.lStartURL.Set("https://ipinfo.io/json")
+	tt.Frame()
+	if err := tt.Click("确定"); err != nil {
+		t.Fatalf("click confirm: %v", err)
+	}
+	if !drain(tt, func() bool { return !a.showLaunchDialog.Peek() && a.launchCfg.Peek().Enabled }) {
+		t.Fatalf("launch config not saved: %v", tt.Texts())
+	}
+	cfg := a.launchCfg.Peek()
+	if !cfg.Enabled || cfg.ProxyMode != "proxy" || cfg.ProxyID != proxy.ID || !cfg.DisableImages || cfg.StartURL != "https://ipinfo.io/json" {
+		t.Fatalf("unexpected launch config state: %+v", cfg)
+	}
+	if !a.launchSwitch.Peek() {
+		t.Fatalf("launch switch should be on")
+	}
+	persisted, err := cl.Me(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !persisted.LaunchConfig.Enabled || persisted.LaunchConfig.ProxyMode != "proxy" ||
+		persisted.LaunchConfig.ProxyID != proxy.ID || !persisted.LaunchConfig.DisableImages ||
+		persisted.LaunchConfig.StartURL != "https://ipinfo.io/json" {
+		t.Fatalf("launch config not persisted: %+v", persisted.LaunchConfig)
+	}
+
+	// Invalid start URL is rejected in the dialog.
+	if err := tt.Click("配置"); err != nil {
+		t.Fatalf("reopen config: %v", err)
+	}
+	tt.Frame()
+	a.lStartURL.Set("not-a-url")
+	tt.Frame()
+	if err := tt.Click("确定"); err != nil {
+		t.Fatalf("confirm invalid: %v", err)
+	}
+	tt.Frame()
+	if !a.showLaunchDialog.Peek() || !tt.HasText("启动访问地址需以 http:// 或 https:// 开头") {
+		t.Fatalf("invalid URL should keep dialog open with error: %v", tt.Texts())
+	}
+	// Cancel reverts the switch to the saved enabled state.
+	if err := tt.Click("取消"); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+	tt.Frame()
+	if a.showLaunchDialog.Peek() || !a.launchSwitch.Peek() {
+		t.Fatalf("cancel should close dialog and keep switch on")
+	}
+
+	// Turning the toolbar switch off saves the disabled state.
+	if err := tt.Click("全局配置"); err != nil {
+		t.Fatalf("toggle launch switch: %v", err)
+	}
+	if !drain(tt, func() bool { return !a.launchCfg.Peek().Enabled && !a.launchSwitch.Peek() }) {
+		t.Fatalf("switch off not saved: %v", tt.Texts())
+	}
+	persisted, err = cl.Me(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted.LaunchConfig.Enabled {
+		t.Fatalf("disabled state not persisted: %+v", persisted.LaunchConfig)
+	}
+	if persisted.LaunchConfig.ProxyMode != "proxy" || persisted.LaunchConfig.ProxyID != proxy.ID {
+		t.Fatalf("disabling lost configuration: %+v", persisted.LaunchConfig)
+	}
+}
+
+func TestLaunchAppliesGlobalForwarding(t *testing.T) {
+	a := newTestApp()
+	a.SetExec(func(f func()) { f() })
+	runner := &fakeProcRunner{}
+	a.startProc = runner.start
+
+	inner := apitypes.Proxy{ID: 1, Name: "inner", Type: "http", Host: "inner.test", Port: 3128}
+	outer := apitypes.Proxy{ID: 2, Name: "outer", Type: "http", Host: "outer.test", Port: 8080, Username: "ou", Password: "op"}
+	a.applyProxies([]apitypes.Proxy{inner, outer})
+	a.applyLaunchConfig(apitypes.LaunchConfig{
+		Enabled: true, ProxyMode: "proxy", ProxyID: outer.ID,
+		DisableImages: true, StartURL: "https://ipinfo.io/json",
+	})
+
+	var mu sync.Mutex
+	var gotInner, gotOuter *apitypes.Proxy
+	a.lookupChain = func(ctx context.Context, in, out *apitypes.Proxy) (proxyExitInfo, error) {
+		mu.Lock()
+		gotInner, gotOuter = in, out
+		mu.Unlock()
+		return proxyExitInfo{IP: "203.0.113.5", Location: "Tokyo, JP"}, nil
+	}
+
+	row := envRow{RecordID: 101, ProfileDir: t.TempDir(), ProxyID: &inner.ID, Tabs: "https://a.example.com"}
+	res, err := a.launchCLIProcess(row, `C:\YSbrowser\YSbrowser.exe`, &inner)
+	if err != nil {
+		t.Fatalf("launch: %v", err)
+	}
+	_, launches, _ := runner.snapshot()
+	if len(launches) != 1 {
+		t.Fatalf("expected 1 launch, got %d", len(launches))
+	}
+	args := launches[0]
+	var relayAddr string
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "--proxy-server=socks5://") {
+			relayAddr = strings.TrimPrefix(arg, "--proxy-server=socks5://")
+		}
+		if arg == "--proxy-server=http://inner.test:3128" || strings.HasPrefix(arg, "--proxy-auth=") {
+			t.Fatalf("browser must not dial the inner proxy directly: %v", args)
+		}
+	}
+	if relayAddr == "" || !strings.HasPrefix(relayAddr, "127.0.0.1:") {
+		t.Fatalf("missing loopback relay proxy arg: %v", args)
+	}
+	if !slices.Contains(args, "--blink-settings=imagesEnabled=false") || !slices.Contains(args, "https://ipinfo.io/json") {
+		t.Fatalf("global launch flags missing: %v", args)
+	}
+	if !slices.Contains(args, "https://a.example.com") {
+		t.Fatalf("environment tabs missing: %v", args)
+	}
+	conn, err := net.DialTimeout("tcp", relayAddr, time.Second)
+	if err != nil {
+		t.Fatalf("relay %s not listening: %v", relayAddr, err)
+	}
+	_ = conn.Close()
+	mu.Lock()
+	if gotInner == nil || gotInner.ID != inner.ID || gotOuter == nil || gotOuter.ID != outer.ID {
+		t.Fatalf("lookupChain got inner=%+v outer=%+v", gotInner, gotOuter)
+	}
+	mu.Unlock()
+	if res.IP != "203.0.113.5" {
+		t.Fatalf("exit IP not propagated through chain: %+v", res)
+	}
+
+	// Closing the environment stops the relay and removes its port.
+	if err := a.closeCLIProcess(row); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		c, derr := net.DialTimeout("tcp", relayAddr, 100*time.Millisecond)
+		if derr != nil {
+			break
+		}
+		_ = c.Close()
+		if !time.Now().Before(deadline) {
+			t.Fatalf("relay still listening after close: %s", relayAddr)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// An environment with no proxy also goes through the global forwarding
+	// proxy: the relay is the only proxy hop.
+	row2 := envRow{RecordID: 102, ProfileDir: t.TempDir()}
+	res2, err := a.launchCLIProcess(row2, `C:\YSbrowser\YSbrowser.exe`, nil)
+	if err != nil {
+		t.Fatalf("launch unbound env: %v", err)
+	}
+	_, launches, _ = runner.snapshot()
+	if len(launches) != 2 {
+		t.Fatalf("expected 2 launches, got %d", len(launches))
+	}
+	foundLoop := false
+	for _, arg := range launches[1] {
+		if strings.HasPrefix(arg, "--proxy-server=socks5://127.0.0.1:") {
+			foundLoop = true
+		}
+	}
+	if !foundLoop {
+		t.Fatalf("unbound env should use the loopback relay: %v", launches[1])
+	}
+	mu.Lock()
+	if gotInner != nil || gotOuter == nil || gotOuter.ID != outer.ID {
+		t.Fatalf("unbound lookupChain got inner=%+v outer=%+v", gotInner, gotOuter)
+	}
+	mu.Unlock()
+	if res2.IP != "203.0.113.5" {
+		t.Fatalf("unbound env exit IP missing: %+v", res2)
+	}
+	_ = a.closeCLIProcess(row2)
 }
 
 // With no saved config, the production default enables the built-in API on

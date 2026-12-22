@@ -19,15 +19,20 @@ var (
 )
 
 type User struct {
-	ID           int64  `json:"id"`
-	Email        string `json:"email"`
-	PasswordHash string `json:"-"`
-	TenantName   string `json:"tenantName"`
-	YSMode       string `json:"ysMode"`
-	YSApiKey     string `json:"ysApiKey"`
-	YSPath       string `json:"ysPath"`
-	ProfilesDir  string `json:"profilesDir"`
-	CreatedAt    string `json:"createdAt"`
+	ID                  int64  `json:"id"`
+	Email               string `json:"email"`
+	PasswordHash        string `json:"-"`
+	TenantName          string `json:"tenantName"`
+	YSMode              string `json:"ysMode"`
+	YSApiKey            string `json:"ysApiKey"`
+	YSPath              string `json:"ysPath"`
+	ProfilesDir         string `json:"profilesDir"`
+	LaunchEnabled       bool   `json:"launchEnabled"`
+	LaunchProxyMode     string `json:"launchProxyMode"`
+	LaunchProxyID       int64  `json:"launchProxyId"`
+	LaunchDisableImages bool   `json:"launchDisableImages"`
+	LaunchStartURL      string `json:"launchStartUrl"`
+	CreatedAt           string `json:"createdAt"`
 }
 
 type Proxy struct {
@@ -96,6 +101,11 @@ CREATE TABLE IF NOT EXISTS users (
 	ys_api_key TEXT NOT NULL DEFAULT '',
 	ys_path TEXT NOT NULL DEFAULT '',
 	profiles_dir TEXT NOT NULL DEFAULT '',
+	launch_enabled INTEGER NOT NULL DEFAULT 0,
+	launch_proxy_mode TEXT NOT NULL DEFAULT 'off',
+	launch_proxy_id INTEGER NOT NULL DEFAULT 0,
+	launch_disable_images INTEGER NOT NULL DEFAULT 0,
+	launch_start_url TEXT NOT NULL DEFAULT '',
 	created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (
@@ -188,6 +198,11 @@ func ensureColumns(db *sql.DB) error {
 	cols := []struct{ table, column, ddl string }{
 		{"users", "ys_mode", `ALTER TABLE users ADD COLUMN ys_mode TEXT NOT NULL DEFAULT 'cli'`},
 		{"users", "profiles_dir", `ALTER TABLE users ADD COLUMN profiles_dir TEXT NOT NULL DEFAULT ''`},
+		{"users", "launch_enabled", `ALTER TABLE users ADD COLUMN launch_enabled INTEGER NOT NULL DEFAULT 0`},
+		{"users", "launch_proxy_mode", `ALTER TABLE users ADD COLUMN launch_proxy_mode TEXT NOT NULL DEFAULT 'off'`},
+		{"users", "launch_proxy_id", `ALTER TABLE users ADD COLUMN launch_proxy_id INTEGER NOT NULL DEFAULT 0`},
+		{"users", "launch_disable_images", `ALTER TABLE users ADD COLUMN launch_disable_images INTEGER NOT NULL DEFAULT 0`},
+		{"users", "launch_start_url", `ALTER TABLE users ADD COLUMN launch_start_url TEXT NOT NULL DEFAULT ''`},
 		{"environments", "mode", `ALTER TABLE environments ADD COLUMN mode TEXT NOT NULL DEFAULT 'api'`},
 		{"environments", "profile_dir", `ALTER TABLE environments ADD COLUMN profile_dir TEXT NOT NULL DEFAULT ''`},
 		{"environments", "fpseed", `ALTER TABLE environments ADD COLUMN fpseed TEXT NOT NULL DEFAULT ''`},
@@ -257,14 +272,16 @@ func (s *Store) CreateUser(email, passwordHash, tenantName string) (User, error)
 
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.TenantName, &u.YSMode, &u.YSApiKey, &u.YSPath, &u.ProfilesDir, &u.CreatedAt)
+	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.TenantName, &u.YSMode, &u.YSApiKey, &u.YSPath, &u.ProfilesDir,
+		&u.LaunchEnabled, &u.LaunchProxyMode, &u.LaunchProxyID, &u.LaunchDisableImages, &u.LaunchStartURL, &u.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
 	return u, err
 }
 
-const userCols = `id, email, password_hash, tenant_name, ys_mode, ys_api_key, ys_path, profiles_dir, created_at`
+const userCols = `id, email, password_hash, tenant_name, ys_mode, ys_api_key, ys_path, profiles_dir,
+	launch_enabled, launch_proxy_mode, launch_proxy_id, launch_disable_images, launch_start_url, created_at`
 
 func (s *Store) UserByEmail(email string) (User, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
@@ -287,6 +304,19 @@ func (s *Store) UpdateUserSettings(id int64, ysMode, ysApiKey, ysPath, profilesD
 	return s.UserByID(id)
 }
 
+func (s *Store) UpdateUserLaunchConfig(id int64, enabled bool, proxyMode string, proxyID int64, disableImages bool, startURL string) (User, error) {
+	res, err := s.db.Exec(`UPDATE users SET launch_enabled = ?, launch_proxy_mode = ?, launch_proxy_id = ?,
+		launch_disable_images = ?, launch_start_url = ? WHERE id = ?`,
+		enabled, proxyMode, proxyID, disableImages, startURL, id)
+	if err != nil {
+		return User{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return User{}, ErrNotFound
+	}
+	return s.UserByID(id)
+}
+
 func (s *Store) CreateSession(tokenHash string, userID int64, expiresAt time.Time) error {
 	_, err := s.db.Exec(`INSERT INTO sessions(token_hash, user_id, expires_at) VALUES(?, ?, ?)`,
 		tokenHash, userID, expiresAt.Unix())
@@ -294,7 +324,8 @@ func (s *Store) CreateSession(tokenHash string, userID int64, expiresAt time.Tim
 }
 
 func (s *Store) UserBySession(tokenHash string, now time.Time) (User, error) {
-	row := s.db.QueryRow(`SELECT u.id, u.email, u.password_hash, u.tenant_name, u.ys_mode, u.ys_api_key, u.ys_path, u.profiles_dir, u.created_at
+	row := s.db.QueryRow(`SELECT u.id, u.email, u.password_hash, u.tenant_name, u.ys_mode, u.ys_api_key, u.ys_path, u.profiles_dir,
+		u.launch_enabled, u.launch_proxy_mode, u.launch_proxy_id, u.launch_disable_images, u.launch_start_url, u.created_at
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ? AND s.expires_at > ?`, tokenHash, now.Unix())
 	return scanUser(row)
@@ -373,6 +404,10 @@ func (s *Store) DeleteProxy(userID, id int64) error {
 		return ErrNotFound
 	}
 	_, err = s.db.Exec(`UPDATE environments SET proxy_id = NULL WHERE user_id = ? AND proxy_id = ?`, userID, id)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`UPDATE users SET launch_proxy_id = 0, launch_proxy_mode = 'off' WHERE id = ? AND launch_proxy_id = ?`, userID, id)
 	return err
 }
 

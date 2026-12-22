@@ -13,6 +13,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -42,6 +43,7 @@ func New(st *store.Store) http.Handler {
 	protected := http.NewServeMux()
 	protected.HandleFunc("GET /api/me", s.handleMe)
 	protected.HandleFunc("PUT /api/me/settings", s.handleUpdateSettings)
+	protected.HandleFunc("PUT /api/me/launch-config", s.handleUpdateLaunchConfig)
 	protected.HandleFunc("GET /api/groups", s.handleListGroups)
 	protected.HandleFunc("POST /api/groups", s.handleCreateGroup)
 	protected.HandleFunc("PUT /api/groups/{id}", s.handleUpdateGroup)
@@ -250,11 +252,71 @@ func toAPIUser(u store.User) apitypes.User {
 	if mode == "" {
 		mode = "cli"
 	}
+	proxyMode := u.LaunchProxyMode
+	if proxyMode != "system" && proxyMode != "proxy" {
+		proxyMode = "off"
+	}
 	return apitypes.User{
 		ID: u.ID, Email: u.Email, TenantName: u.TenantName,
 		YSMode: mode, YSApiKey: u.YSApiKey, YSPath: u.YSPath, ProfilesDir: u.ProfilesDir,
+		LaunchConfig: apitypes.LaunchConfig{
+			Enabled: u.LaunchEnabled, ProxyMode: proxyMode, ProxyID: u.LaunchProxyID,
+			DisableImages: u.LaunchDisableImages, StartURL: u.LaunchStartURL,
+		},
 		CreatedAt: u.CreatedAt,
 	}
+}
+
+func (s *Server) handleUpdateLaunchConfig(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	var req apitypes.LaunchConfig
+	if err := readJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	req.ProxyMode = strings.ToLower(strings.TrimSpace(req.ProxyMode))
+	if req.ProxyMode == "" {
+		req.ProxyMode = "off"
+	}
+	if req.ProxyMode != "off" && req.ProxyMode != "system" && req.ProxyMode != "proxy" {
+		writeError(w, http.StatusBadRequest, "代理转发模式只能是 off、system 或 proxy")
+		return
+	}
+	if req.ProxyMode == "proxy" {
+		if req.ProxyID <= 0 {
+			writeError(w, http.StatusBadRequest, "请选择全局代理")
+			return
+		}
+		ok, err := s.store.ProxyExists(u.ID, req.ProxyID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "校验代理失败")
+			return
+		}
+		if !ok {
+			writeError(w, http.StatusBadRequest, "全局代理不存在")
+			return
+		}
+	} else {
+		req.ProxyID = 0
+	}
+	req.StartURL = strings.TrimSpace(req.StartURL)
+	if len(req.StartURL) > 1024 {
+		writeError(w, http.StatusBadRequest, "启动访问地址过长")
+		return
+	}
+	if req.StartURL != "" {
+		pu, err := url.Parse(req.StartURL)
+		if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Host == "" {
+			writeError(w, http.StatusBadRequest, "启动访问地址需以 http:// 或 https:// 开头")
+			return
+		}
+	}
+	updated, err := s.store.UpdateUserLaunchConfig(u.ID, req.Enabled, req.ProxyMode, req.ProxyID, req.DisableImages, req.StartURL)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "保存全局启动配置失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, toAPIUser(updated))
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {

@@ -3,14 +3,25 @@
 package apitypes
 
 type User struct {
-	ID          int64  `json:"id"`
-	Email       string `json:"email"`
-	TenantName  string `json:"tenantName"`
-	YSMode      string `json:"ysMode"`
-	YSApiKey    string `json:"ysApiKey"`
-	YSPath      string `json:"ysPath"`
-	ProfilesDir string `json:"profilesDir"`
-	CreatedAt   string `json:"createdAt"`
+	ID           int64        `json:"id"`
+	Email        string       `json:"email"`
+	TenantName   string       `json:"tenantName"`
+	YSMode       string       `json:"ysMode"`
+	YSApiKey     string       `json:"ysApiKey"`
+	YSPath       string       `json:"ysPath"`
+	ProfilesDir  string       `json:"profilesDir"`
+	LaunchConfig LaunchConfig `json:"launchConfig"`
+	CreatedAt    string       `json:"createdAt"`
+}
+
+// LaunchConfig is the tenant-wide launch configuration applied to every
+// environment the desktop client starts.
+type LaunchConfig struct {
+	Enabled       bool   `json:"enabled"`
+	ProxyMode     string `json:"proxyMode"` // "off" | "system" | "proxy"
+	ProxyID       int64  `json:"proxyId"`
+	DisableImages bool   `json:"disableImages"`
+	StartURL      string `json:"startUrl"`
 }
 
 type AuthResponse struct {

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"fg-b/internal/apitypes"
@@ -98,9 +101,14 @@ type App struct {
 	// refreshSeq identifies the latest refreshData call: results of an older
 	// refresh are dropped, so saving new settings never leaves the previous
 	// mode's state behind.
-	refreshSeq atomic.Uint64
-	startProc  procStarter
-	lookupExit exitLookup
+	refreshSeq  atomic.Uint64
+	startProc   procStarter
+	lookupExit  exitLookup
+	lookupChain chainLookup
+	relays      *relayManager
+	// openDialog picks a file or directory; tests replace it so no native
+	// dialog opens.
+	openDialog func(mygo.OpenDialogOptions) ([]string, error)
 
 	// UI context for posting state updates from background work, and a
 	// thread-safe snapshot of launchable state read by the built-in API.
@@ -111,6 +119,7 @@ type App struct {
 	snapProxies     []apitypes.Proxy
 	snapExePath     string
 	snapProfilesDir string
+	snapLaunch      apitypes.LaunchConfig
 
 	// session/auth
 	loggedIn   *ui.Signal[bool]
@@ -147,6 +156,9 @@ type App struct {
 	envSelectAll       *ui.Signal[ui.CheckState]
 	proxyQuery         *ui.Signal[string]
 	visibleProxies     *ui.Memo[[]apitypes.Proxy]
+	proxyChecks        map[int64]*ui.Signal[bool]
+	proxySelectAll     *ui.Signal[ui.CheckState]
+	proxyTestStates    map[int64]*ui.Signal[proxyTestState]
 	groupQuery         *ui.Signal[string]
 	visibleGroups      *ui.Memo[[]apitypes.Group]
 
@@ -178,6 +190,7 @@ type App struct {
 	proxyDialogTitle *ui.Signal[string]
 	editingProxyID   int64
 	pName            *ui.Signal[string]
+	pLink            *ui.Signal[string]
 	pType            *ui.Signal[string]
 	pHost            *ui.Signal[string]
 	pPort            *ui.Signal[string]
@@ -187,6 +200,15 @@ type App struct {
 	pCheckDup        *ui.Signal[bool]
 	proxyError       *ui.Signal[string]
 	proxyTestResult  *ui.Signal[string]
+
+	// global launch config
+	launchCfg        *ui.Signal[apitypes.LaunchConfig]
+	launchSwitch     *ui.Signal[bool]
+	showLaunchDialog *ui.Signal[bool]
+	lProxyChoice     *ui.Signal[string]
+	lDisableImages   *ui.Signal[bool]
+	lStartURL        *ui.Signal[string]
+	launchError      *ui.Signal[string]
 
 	// group dialog
 	showGroupDialog  *ui.Signal[bool]
@@ -233,40 +255,45 @@ type App struct {
 
 func NewApp() *App {
 	a := &App{
-		api:        newClient(defaultServerURL, ""),
-		ysFactory:  func(apiKey string) *ys.Client { return ys.NewClient(apiKey) },
-		procs:      newProcManager(),
-		startProc:  startOSProcess,
-		lookupExit: lookupProxyExit,
-		loggedIn:   ui.NewSignal(false),
-		restoring:  ui.NewSignal(false),
-		user:       ui.NewSignal[*apitypes.User](nil),
-		serverURL:  ui.NewSignal(defaultServerURL),
-		authMode:   ui.NewSignal("login"),
-		tenantName: ui.NewSignal(""),
-		email:      ui.NewSignal(""),
-		password:   ui.NewSignal(""),
-		authError:  ui.NewSignal(""),
-		authBusy:   ui.NewSignal(false),
+		api:         newClient(defaultServerURL, ""),
+		ysFactory:   func(apiKey string) *ys.Client { return ys.NewClient(apiKey) },
+		procs:       newProcManager(),
+		relays:      newRelayManager(),
+		startProc:   startOSProcess,
+		lookupExit:  lookupProxyExit,
+		lookupChain: lookupChainExit,
+		loggedIn:    ui.NewSignal(false),
+		restoring:   ui.NewSignal(false),
+		user:        ui.NewSignal[*apitypes.User](nil),
+		serverURL:   ui.NewSignal(defaultServerURL),
+		authMode:    ui.NewSignal("login"),
+		tenantName:  ui.NewSignal(""),
+		email:       ui.NewSignal(""),
+		password:    ui.NewSignal(""),
+		authError:   ui.NewSignal(""),
+		authBusy:    ui.NewSignal(false),
 
-		tab:            ui.NewSignal(3),
-		busy:           ui.NewSignal(false),
-		proxies:        ui.NewSignalFunc([]apitypes.Proxy{}, nil),
-		envs:           ui.NewSignalFunc([]envRow{}, nil),
-		ysEnvs:         map[int64]ys.Environment{},
-		groups:         ui.NewSignalFunc([]ys.Group{}, nil),
-		groupOpts:      ui.NewSignalFunc([]string{}, slices.Equal[[]string]),
-		appGroups:      ui.NewSignalFunc([]apitypes.Group{}, nil),
-		ysOnline:       ui.NewSignal(false),
-		ysMessage:      ui.NewSignal(""),
-		ysProxyOpts:    ui.NewSignalFunc([]string{}, slices.Equal[[]string]),
-		envQuery:       ui.NewSignal(""),
-		envFilter:      ui.NewSignal("all"),
-		envGroupFilter: ui.NewSignal(envGroupFilterAll),
-		envChecks:      make(map[int64]*ui.Signal[bool]),
-		envSelectAll:   ui.NewSignal(ui.CheckOff),
-		proxyQuery:     ui.NewSignal(""),
-		groupQuery:     ui.NewSignal(""),
+		tab:             ui.NewSignal(3),
+		busy:            ui.NewSignal(false),
+		proxies:         ui.NewSignalFunc([]apitypes.Proxy{}, nil),
+		envs:            ui.NewSignalFunc([]envRow{}, nil),
+		ysEnvs:          map[int64]ys.Environment{},
+		groups:          ui.NewSignalFunc([]ys.Group{}, nil),
+		groupOpts:       ui.NewSignalFunc([]string{}, slices.Equal[[]string]),
+		appGroups:       ui.NewSignalFunc([]apitypes.Group{}, nil),
+		ysOnline:        ui.NewSignal(false),
+		ysMessage:       ui.NewSignal(""),
+		ysProxyOpts:     ui.NewSignalFunc([]string{}, slices.Equal[[]string]),
+		envQuery:        ui.NewSignal(""),
+		envFilter:       ui.NewSignal("all"),
+		envGroupFilter:  ui.NewSignal(envGroupFilterAll),
+		envChecks:       make(map[int64]*ui.Signal[bool]),
+		envSelectAll:    ui.NewSignal(ui.CheckOff),
+		proxyQuery:      ui.NewSignal(""),
+		proxyChecks:     make(map[int64]*ui.Signal[bool]),
+		proxySelectAll:  ui.NewSignal(ui.CheckOff),
+		proxyTestStates: make(map[int64]*ui.Signal[proxyTestState]),
+		groupQuery:      ui.NewSignal(""),
 
 		showEnvDialog:      ui.NewSignal(false),
 		envDialogTitle:     ui.NewSignal(""),
@@ -290,6 +317,7 @@ func NewApp() *App {
 		showProxyDialog:  ui.NewSignal(false),
 		proxyDialogTitle: ui.NewSignal(""),
 		pName:            ui.NewSignal(""),
+		pLink:            ui.NewSignal(""),
 		pType:            ui.NewSignal("http"),
 		pHost:            ui.NewSignal(""),
 		pPort:            ui.NewSignal("8080"),
@@ -299,6 +327,14 @@ func NewApp() *App {
 		pCheckDup:        ui.NewSignal(true),
 		proxyError:       ui.NewSignal(""),
 		proxyTestResult:  ui.NewSignal(""),
+
+		launchCfg:        ui.NewSignal(apitypes.LaunchConfig{ProxyMode: "off"}),
+		launchSwitch:     ui.NewSignal(false),
+		showLaunchDialog: ui.NewSignal(false),
+		lProxyChoice:     ui.NewSignal("off"),
+		lDisableImages:   ui.NewSignal(false),
+		lStartURL:        ui.NewSignal(""),
+		launchError:      ui.NewSignal(""),
 
 		showGroupDialog:  ui.NewSignal(false),
 		groupDialogTitle: ui.NewSignal(""),
@@ -393,6 +429,26 @@ func NewApp() *App {
 
 func (a *App) SetExec(fn func(func())) { a.execFn = fn }
 
+// pickPath opens a native file or directory dialog and writes the chosen path
+// into sig. Cancel leaves the current value untouched. The dialog and the
+// result both belong to the UI goroutine: Signal.Set off it corrupts a frame.
+func (a *App) pickPath(c *ui.Context, sig *ui.Signal[string], opts func() mygo.OpenDialogOptions) {
+	open := a.openDialog
+	if open == nil {
+		open = mygo.Dialog.Open
+	}
+	o := opts()
+	a.exec(func() {
+		paths, err := open(o)
+		if err != nil || len(paths) == 0 {
+			return
+		}
+		if p := strings.TrimSpace(paths[0]); p != "" {
+			c.Post(func() { sig.Set(p) })
+		}
+	})
+}
+
 func (a *App) exec(fn func()) {
 	if a.execFn != nil {
 		a.execFn(fn)
@@ -420,6 +476,27 @@ func (a *App) applyUser(u apitypes.User) {
 	a.ysKey.Set(u.YSApiKey)
 	a.ysPath.Set(u.YSPath)
 	a.profilesDir.Set(u.ProfilesDir)
+	a.applyLaunchConfig(u.LaunchConfig)
+}
+
+// normalizeLaunchConfig keeps the stored launch config self-consistent.
+func normalizeLaunchConfig(cfg apitypes.LaunchConfig) apitypes.LaunchConfig {
+	if cfg.ProxyMode != "system" && cfg.ProxyMode != "proxy" {
+		cfg.ProxyMode = "off"
+	}
+	if cfg.ProxyMode != "proxy" {
+		cfg.ProxyID = 0
+	}
+	cfg.StartURL = strings.TrimSpace(cfg.StartURL)
+	return cfg
+}
+
+// applyLaunchConfig updates the UI signals and the background snapshot.
+func (a *App) applyLaunchConfig(cfg apitypes.LaunchConfig) {
+	cfg = normalizeLaunchConfig(cfg)
+	a.launchCfg.Set(cfg)
+	a.launchSwitch.Set(cfg.Enabled)
+	a.snapshotLaunchConfig(cfg)
 }
 
 // mode returns "cli" or "api" for the selected YSbrowser integration.
@@ -729,6 +806,8 @@ func (a *App) logout(c *ui.Context) {
 			a.snapshotEnvs(nil)
 			a.snapshotProxies(nil)
 			a.snapshotUser(apitypes.User{})
+			a.resetProxySelection()
+			a.applyLaunchConfig(apitypes.LaunchConfig{ProxyMode: "off"})
 		})
 	})
 }
@@ -907,6 +986,7 @@ func (a *App) applyProxies(proxies []apitypes.Proxy) {
 		proxies = []apitypes.Proxy{}
 	}
 	a.proxies.Set(proxies)
+	a.syncProxyChecks(proxies)
 	a.snapshotProxies(proxies)
 	raw := proxyLabels(proxies)
 	opts := append([]string(nil), raw...)
@@ -1698,6 +1778,7 @@ func (a *App) openNewProxyDialog() {
 	a.proxyTestResult.Set("")
 	a.pCheckDup.Set(true)
 	a.pName.Set("")
+	a.pLink.Set("")
 	a.pType.Set("http")
 	a.pHost.Set("")
 	a.pPort.Set("8080")
@@ -1714,6 +1795,7 @@ func (a *App) openEditProxyDialog(p apitypes.Proxy) {
 	a.proxyTestResult.Set("")
 	a.pCheckDup.Set(true)
 	a.pName.Set(p.Name)
+	a.pLink.Set("")
 	a.pType.Set(p.Type)
 	a.pHost.Set(p.Host)
 	a.pPort.Set(strconv.Itoa(p.Port))
@@ -1723,30 +1805,100 @@ func (a *App) openEditProxyDialog(p apitypes.Proxy) {
 	a.showProxyDialog.Set(true)
 }
 
+func proxyPortValid(port string) bool {
+	n, err := strconv.Atoi(strings.TrimSpace(port))
+	return err == nil && n >= 1 && n <= 65535
+}
+
+// parseProxyLink extracts proxy fields from a pasted link. It accepts
+// "scheme://user:pass@host:port" and "scheme://host:port:user:pass", with the
+// scheme optional for the userinfo form. typ is empty when no scheme is given.
+func parseProxyLink(raw string) (typ, host, port, user, pass string, ok bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", "", "", "", "", false
+	}
+	if i := strings.Index(s, "://"); i > 0 {
+		switch strings.ToLower(strings.TrimSpace(s[:i])) {
+		case "http", "https":
+			typ = "http"
+		case "socks5", "socks5h", "socks":
+			typ = "socks5"
+		default:
+			return "", "", "", "", "", false
+		}
+		s = strings.TrimSpace(s[i+3:])
+	}
+	if s == "" {
+		return "", "", "", "", "", false
+	}
+	if at := strings.LastIndex(s, "@"); at >= 0 {
+		info, hostport := s[:at], s[at+1:]
+		if u, p, has := strings.Cut(info, ":"); has {
+			user, pass = u, p
+		} else {
+			user = info
+		}
+		if dec, err := url.PathUnescape(user); err == nil {
+			user = dec
+		}
+		if dec, err := url.PathUnescape(pass); err == nil {
+			pass = dec
+		}
+		h, p, err := net.SplitHostPort(hostport)
+		if err != nil || !proxyPortValid(p) {
+			return "", "", "", "", "", false
+		}
+		return typ, strings.Trim(h, "[]"), p, user, pass, true
+	}
+	parts := strings.SplitN(s, ":", 4)
+	if len(parts) < 2 || !proxyPortValid(parts[1]) {
+		return "", "", "", "", "", false
+	}
+	host = parts[0]
+	port = parts[1]
+	if len(parts) >= 3 {
+		user = parts[2]
+	}
+	if len(parts) >= 4 {
+		pass = parts[3]
+	}
+	return typ, host, port, user, pass, true
+}
+
+// applyProxyLink fills the proxy dialog fields from the pasted link.
+func (a *App) applyProxyLink() {
+	typ, host, port, user, pass, ok := parseProxyLink(a.pLink.Get())
+	if !ok {
+		return
+	}
+	if typ != "" {
+		a.pType.Set(typ)
+	}
+	a.pHost.Set(host)
+	a.pPort.Set(port)
+	a.pUser.Set(user)
+	a.pPass.Set(pass)
+}
+
 func validateProxyForm(name, typ, host, portStr, username, password, remark string) (apitypes.Proxy, error) {
 	host = strings.TrimSpace(host)
 	typ = strings.ToLower(strings.TrimSpace(typ))
-	// Accept a pasted "scheme://host:port:user:pass" form as well.
-	if i := strings.Index(host, "://"); i > 0 {
-		scheme := strings.ToLower(host[:i])
-		if scheme == "http" || scheme == "https" || scheme == "socks5" {
-			if scheme == "https" {
-				scheme = "http"
+	// Accept a pasted proxy link in the host field as well.
+	if strings.Contains(host, "://") || strings.Contains(host, "@") || strings.Count(host, ":") >= 2 {
+		if pt, ph, pp, pu, pw, ok := parseProxyLink(host); ok {
+			if pt != "" {
+				typ = pt
 			}
-			typ = scheme
-			rest := host[i+3:]
-			parts := strings.SplitN(rest, ":", 4)
-			if len(parts) >= 2 {
-				host = parts[0]
-				if strings.TrimSpace(portStr) == "" {
-					portStr = parts[1]
-				}
-				if strings.TrimSpace(username) == "" && len(parts) >= 3 {
-					username = parts[2]
-				}
-				if password == "" && len(parts) >= 4 {
-					password = parts[3]
-				}
+			host = ph
+			if strings.TrimSpace(portStr) == "" {
+				portStr = pp
+			}
+			if strings.TrimSpace(username) == "" {
+				username = pu
+			}
+			if password == "" {
+				password = pw
 			}
 		}
 	}
@@ -1828,6 +1980,8 @@ func (a *App) saveProxy(c *ui.Context) {
 			a.showProxyDialog.Set(false)
 			a.editingProxyID = 0
 			if editID > 0 {
+				// Connection details changed: the previous test result is stale.
+				a.proxyTestStateSignal(editID).Set(proxyTestState{})
 				c.Toast(locales.ToastProxyUpdated())
 			} else {
 				c.Toast(locales.ToastProxyAdded())
@@ -1855,14 +2009,36 @@ func (a *App) testProxyDraft(c *ui.Context) {
 
 func (a *App) testProxy(c *ui.Context, p apitypes.Proxy) {
 	a.proxyTestResult.Set(locales.ProxyTesting(p.Name))
+	if p.ID > 0 {
+		a.proxyTestStateSignal(p.ID).Set(proxyTestState{Status: testStateTesting})
+	}
 	if a.mode() == "cli" {
 		lookup := a.lookupExit
+		lookupChain := a.lookupChain
+		cfg, proxies := a.readLaunchSnapshot()
+		outer, outerErr := resolveGlobalOuter(cfg, proxies)
+		var stateSig *ui.Signal[proxyTestState]
+		if p.ID > 0 {
+			stateSig = a.proxyTestStateSignal(p.ID)
+		}
 		a.exec(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			info, err := lookup(ctx, p)
+			var info proxyExitInfo
+			var err error
+			switch {
+			case outerErr != nil:
+				err = outerErr
+			case outer != nil:
+				info, err = lookupChain(ctx, &p, outer)
+			default:
+				info, err = lookup(ctx, p)
+			}
 			if err != nil {
 				msg := friendlyErr(err)
+				if stateSig != nil {
+					c.Post(func() { stateSig.Set(proxyTestState{Status: testStateFail, Text: msg}) })
+				}
 				c.Post(func() {
 					a.proxyTestResult.Set(locales.ProxyTestFail(p.Name, msg))
 					c.Toast(locales.ToastProxyTestFailed(msg))
@@ -1870,6 +2046,9 @@ func (a *App) testProxy(c *ui.Context, p apitypes.Proxy) {
 				return
 			}
 			c.Post(func() {
+				if stateSig != nil {
+					stateSig.Set(proxyTestState{Status: testStateOK, Text: joinNonEmpty(info.IP, info.Location)})
+				}
 				txt := proxyTestSuccessText(p.Name, info.IP, info.Location)
 				a.proxyTestResult.Set(txt)
 				c.Toast(txt)
@@ -1880,10 +2059,17 @@ func (a *App) testProxy(c *ui.Context, p apitypes.Proxy) {
 	apiKey := strings.TrimSpace(a.ysKey.Peek())
 	if apiKey == "" {
 		a.proxyTestResult.Set("")
+		if p.ID > 0 {
+			a.proxyTestStateSignal(p.ID).Set(proxyTestState{})
+		}
 		c.Toast(locales.ErrApiKeyMissing())
 		return
 	}
 	factory := a.ysFactory
+	var stateSig *ui.Signal[proxyTestState]
+	if p.ID > 0 {
+		stateSig = a.proxyTestStateSignal(p.ID)
+	}
 	a.exec(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -1891,6 +2077,9 @@ func (a *App) testProxy(c *ui.Context, p apitypes.Proxy) {
 		res, err := yc.TestProxy(ctx, p.Host, p.Port, p.Username, p.Password)
 		if err != nil {
 			msg := friendlyErr(err)
+			if stateSig != nil {
+				c.Post(func() { stateSig.Set(proxyTestState{Status: testStateFail, Text: msg}) })
+			}
 			c.Post(func() {
 				a.proxyTestResult.Set(locales.ProxyTestFail(p.Name, msg))
 				c.Toast(locales.ToastProxyTestFailed(msg))
@@ -1899,6 +2088,9 @@ func (a *App) testProxy(c *ui.Context, p apitypes.Proxy) {
 		}
 		loc := joinNonEmpty(res.IPInfo.City, res.IPInfo.CountryCode)
 		c.Post(func() {
+			if stateSig != nil {
+				stateSig.Set(proxyTestState{Status: testStateOK, Text: joinNonEmpty(res.IP, loc)})
+			}
 			txt := proxyTestSuccessText(p.Name, res.IP, loc)
 			a.proxyTestResult.Set(txt)
 			c.Toast(txt)
@@ -2242,12 +2434,159 @@ func (a *App) confirmDelete(c *ui.Context) {
 				c.Post(func() { c.Toast(locales.ToastDeleteFailed(msg)) })
 				return
 			}
+			// Deleting the proxy may reset the global launch proxy selection.
+			var me *apitypes.User
+			if u, merr := api.Me(ctx); merr == nil {
+				me = &u
+			}
 			c.Post(func() {
+				if me != nil {
+					a.applyUser(*me)
+				}
 				c.Toast(locales.ToastProxyDeleted(p.Name))
 				a.refreshData(c)
 			})
 		})
 	}
+}
+
+// --- global launch config ---
+
+func launchChoiceString(cfg apitypes.LaunchConfig) string {
+	switch cfg.ProxyMode {
+	case "system":
+		return "system"
+	case "proxy":
+		return "proxy:" + strconv.FormatInt(cfg.ProxyID, 10)
+	default:
+		return "off"
+	}
+}
+
+func parseLaunchChoice(v string) (mode string, id int64) {
+	switch {
+	case v == "system":
+		return "system", 0
+	case strings.HasPrefix(v, "proxy:"):
+		if n, err := strconv.ParseInt(strings.TrimPrefix(v, "proxy:"), 10, 64); err == nil {
+			return "proxy", n
+		}
+		return "off", 0
+	default:
+		return "off", 0
+	}
+}
+
+func validStartURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+func (a *App) launchProxyOptions() []string {
+	out := []string{"off", "system"}
+	for _, p := range a.proxies.Get() {
+		out = append(out, "proxy:"+strconv.FormatInt(p.ID, 10))
+	}
+	return out
+}
+
+func (a *App) launchProxyOptionName(v string) string {
+	switch {
+	case v == "off":
+		return locales.LaunchProxyForwardOff()
+	case v == "system":
+		return locales.LaunchProxyForwardSystem()
+	case strings.HasPrefix(v, "proxy:"):
+		id, _ := strconv.ParseInt(strings.TrimPrefix(v, "proxy:"), 10, 64)
+		for _, p := range a.proxies.Get() {
+			if p.ID == id {
+				return p.Name + " (" + p.Type + "://" + net.JoinHostPort(p.Host, strconv.Itoa(p.Port)) + ")"
+			}
+		}
+		return locales.LaunchProxyDeleted()
+	}
+	return v
+}
+
+func (a *App) openLaunchDialog() {
+	cfg := a.launchCfg.Peek()
+	a.lProxyChoice.Set(launchChoiceString(cfg))
+	a.lDisableImages.Set(cfg.DisableImages)
+	a.lStartURL.Set(cfg.StartURL)
+	a.launchError.Set("")
+	a.showLaunchDialog.Set(true)
+}
+
+func (a *App) cancelLaunchDialog() {
+	a.showLaunchDialog.Set(false)
+	a.launchSwitch.Set(a.launchCfg.Peek().Enabled)
+}
+
+// onLaunchSwitchChanged runs when the user toggles the toolbar switch: turning
+// it on opens the config dialog, turning it off saves the disabled state.
+func (a *App) onLaunchSwitchChanged(c *ui.Context) {
+	if a.launchSwitch.Peek() {
+		a.openLaunchDialog()
+		return
+	}
+	cfg := a.launchCfg.Peek()
+	cfg.Enabled = false
+	api := a.api
+	a.exec(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		u, err := api.UpdateLaunchConfig(ctx, cfg)
+		if err != nil {
+			msg := friendlyErr(err)
+			c.Post(func() {
+				a.launchSwitch.Set(a.launchCfg.Peek().Enabled)
+				c.Toast(locales.ToastLaunchConfigFailed(msg))
+			})
+			return
+		}
+		c.Post(func() {
+			a.applyUser(u)
+			c.Toast(locales.ToastLaunchConfigOff())
+		})
+	})
+}
+
+func (a *App) saveLaunchDialog(c *ui.Context) {
+	cfg := a.launchCfg.Peek()
+	mode, id := parseLaunchChoice(a.lProxyChoice.Peek())
+	cfg.Enabled = true
+	cfg.ProxyMode = mode
+	cfg.ProxyID = id
+	cfg.DisableImages = a.lDisableImages.Peek()
+	cfg.StartURL = strings.TrimSpace(a.lStartURL.Peek())
+	if cfg.StartURL != "" && !validStartURL(cfg.StartURL) {
+		a.launchError.Set(locales.LaunchErrURL())
+		return
+	}
+	if mode == "proxy" && id <= 0 {
+		a.launchError.Set(locales.LaunchProxyMissing())
+		return
+	}
+	a.launchError.Set("")
+	api := a.api
+	a.exec(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		u, err := api.UpdateLaunchConfig(ctx, cfg)
+		if err != nil {
+			msg := friendlyErr(err)
+			c.Post(func() {
+				a.launchError.Set(msg)
+				a.launchSwitch.Set(a.launchCfg.Peek().Enabled)
+			})
+			return
+		}
+		c.Post(func() {
+			a.showLaunchDialog.Set(false)
+			a.applyUser(u)
+			c.Toast(locales.ToastLaunchConfigSaved())
+		})
+	})
 }
 
 // --- settings ---
@@ -2291,5 +2630,8 @@ func (a *App) saveSettings(c *ui.Context) {
 func (a *App) stopAllProcesses() {
 	for _, id := range a.procs.ids() {
 		_ = a.stopProcessTree(id)
+	}
+	if a.relays != nil {
+		a.relays.closeAll()
 	}
 }
