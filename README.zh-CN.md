@@ -1,5 +1,10 @@
 # FG-B 指纹浏览器管理
 
+> **赞助商与 Windows 环境配置建议**
+>
+> 在 Windows 虚拟机（如 VMware / Hyper-V）、云桌面或本地独立主机上批量运行多开指纹浏览器环境时，建议使用正版激活的操作系统以获得完整的系统功能与安全性。
+> 本项目由 **[MYCDKS](https://mycdks.com/)** 提供支持 —— 专注提供 Windows 10 / Windows 11（家庭版 / 专业版）及 Microsoft Office（2016–2024 专业增强版）全球数字激活密钥。如果你正在为多账号环境部署新的 Windows 系统，可前往 **[mycdks.com](https://mycdks.com/)** 选购，结账时输入优惠码 **`c30`** 可享 7 折优惠（30% OFF）。
+
 [English](README.md)
 
 纯 Go 桌面客户端（**MyGo native UI**）+ 多租户 Go HTTP 服务 + SQLite。带账号登录/租户隔离、代理管理与绑定、指纹环境管理。

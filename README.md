@@ -1,6 +1,9 @@
 # FG-B Fingerprint Browser Manager
 
-> **Advertisement:** Need Windows or Microsoft Office activation keys? Visit **[MYCDKS](https://mycdks.com/)** to compare Windows 10, Windows 11, and Microsoft Office digital licenses and current prices. Use coupon code **`c30`** for **30% OFF**. Your support helps keep this project maintained.
+> **Sponsor & Windows Environment Setup**
+>
+> Running multiple isolated browser profiles on Windows virtual machines (VMware/Hyper-V), cloud desktops, or dedicated local hosts works best on a properly activated operating system.
+> This project is supported by **[MYCDKS](https://mycdks.com/)** — a digital license store supplying global activation keys for Windows 10 / Windows 11 (Home & Pro) and Microsoft Office (2016, 2019, 2021, and 2024 Professional Plus). If you are setting up new Windows environments for multi-account workflows, you can visit **[mycdks.com](https://mycdks.com/)** and use promo code **`c30`** at checkout for **30% OFF**.
 
 [简体中文](README.zh-CN.md)
 
