@@ -77,12 +77,12 @@ Chromium 的 WebRTC 会用独立 UDP 套接字直连 STUN 服务器，默认不�
 本项目自己的本机 HTTP API 与命令行模式**同时运行**，不需要任何模式切换；设置页仅显示当前固定为命令行模式，并单独提供内建 API 配置卡片：
 
 - **默认开启**：首次登录时若没有 `builtin-api.json`，会自动生成 API Key、保存配置并启动服务（`127.0.0.1:54033`）；登录后自动随桌面端启动，主界面顶部同时显示「命令行模式」和「内建 API」徽章；用户显式关闭后不再自动开启
-- 默认监听 `127.0.0.1:54033`（与商业版 Local API 的 `54032` 区分），可在「系统设置 → 内建 API 模式」卡片修改监听地址/端口/Key 或关闭；新增「允许远程访问（非回环监听 + CDP 转发）」开关，**默认关闭**：关闭时始终只监听 `127.0.0.1` 且不启动 CDP 转发（上方监听地址会保存但不生效）；开启后才按监听地址绑定（如局域网 IP 或 `0.0.0.0`）并启用 CDP relay
+- 默认监听 `127.0.0.1:54033`（与商业版 Local API 的 `54032` 区分），可在「系统设置 → 内建 API 模式」卡片修改监听地址/端口/Key 或关闭；新增「允许远程访问（非回环监听 + CDP 转发）」开关，**默认关闭**：关闭时始终只监听 `127.0.0.1` （上方监听地址会保存但不生效）；开启后才按监听地址绑定（如局域网 IP 或 `0.0.0.0`）
 - API Key 可在界面填写或点击「随机生成」自动生成；所有 `/api/*` 接口需带请求头 `X-API-Key: <key>`（也支持 `Authorization: Bearer <key>`）
 - 配置保存在用户配置目录 `fg-b/builtin-api.json`（与 `session.json` 同目录），启用状态下每次登录桌面端自动启动；退出登录或关闭桌面端后服务停止
 - 服务与桌面端命令行模式共用同一套启动/关闭核心（`launchCLIProcess` / `closeCLIProcess`）：按环境参数拼装 `--user-data-dir`、`--fpseed`、`--timezone`、`--lang`、`--accept-lang`、`--proxy-server`、`--proxy-auth` 等参数拉起魔改版 YSbrowser，跟踪进程、经代理查询出口 IP 并同步服务端状态
-- **通过 API 打开浏览器时自动启用 CDP**：附加 `--remote-debugging-port=0`（随机回环端口，仅 `127.0.0.1`），等待并读取 profile 中的 `DevToolsActivePort`，在打开结果中返回 `ws` / `http` / `cdpUrl` / `debugPort`，可直接用 Playwright `connectOverCDP` 等 CDP 客户端接管；桌面端手动「启动」不开启远程调试端口
-- **CDP 远程访问走内建 TCP 转发**：需同时「允许远程访问」并把监听地址设为非回环（如 `0.0.0.0` 或局域网 IP）；每次通过 API 启动浏览器都会额外启动一个 Go TCP 转发器监听该地址的随机端口，把连接转发到浏览器真正的 `127.0.0.1:<debugPort>`；`open` 返回的 `ws` / `http` / `cdpUrl` / `debugPort` 指向转发器，主机取客户端访问 API 时的 `Host`（自动得到可达 IP）。魔改内核不支持 `--remote-debugging-address`，因此无需也无法通过启动参数直接暴露 CDP；关闭浏览器时转发器自动关闭。暴露 CDP 到网络前请自行用防火墙/VPN 限制访问，CDP 本身无鉴权
+- **手动、批量和 API 启动命令行模式浏览器时均自动启用 CDP**：附加 `--remote-debugging-port=0`（随机回环端口，仅 `127.0.0.1`），等待并读取 profile 中的 `DevToolsActivePort`，在打开结果中返回 `ws` / `http` / `cdpUrl` / `debugPort`，可直接用 Playwright `connectOverCDP` 等 CDP 客户端接管。更新前已打开的窗口需重新启动一次才能启用 CDP
+- **API 和 CDP 共用设置中的监听端口**。每个浏览器在本机使用独立的回环调试端口，客户端通过同一服务的 `/cdp/{ticket}` 连接。请使用受限网络或 VPN，避免将明文 API Key 和连接地址暴露到公网。
 - 只列出并可启动 `mode=cli` 的命令行模式环境；需要先在桌面端保存 YSbrowser 可执行文件路径
 
 接口（`/healthz` 无需鉴权，其余需要 API Key）：
@@ -93,6 +93,7 @@ Chromium 的 WebRTC 会用独立 UDP 套接字直连 STUN 服务器，默认不�
 | GET | `/api/status` | 服务版本、运行中的浏览器数量、运行时长 |
 | GET | `/api/environments` | 当前账号的命令行模式环境列表（含 `running`、`lastIp`） |
 | POST | `/api/browser/open` | 启动环境：`{"environmentId": 3}` 或 `{"browserId": 1700000000100}`，返回出口 IP、地区与 CDP 连接地址 |
+| POST | `/api/browser/connect` | 参数同 open，为已运行的环境获取新连接，支持桌面单开及批量启动。尚未建立 CDP 会话时返回 409 |
 | POST | `/api/browser/close` | 关闭环境：`{"environmentId": 3}` 或 `{"browserId": ...}`；也支持 `POST /api/browser/close/{environmentId}` |
 | POST | `/api/proxies/test` | 测试代理：`{"type":"http","host":"127.0.0.1","port":7897,"username":"","password":""}` |
 
@@ -118,16 +119,16 @@ curl -X POST -H "X-API-Key: <你的 API Key>" http://127.0.0.1:54033/api/browser
   "environment": {"id": 3, "profileName": "kaixin", "running": true},
   "ip": "57.183.60.183",
   "location": "Tokyo, Tokyo, JP",
-  "ws": "ws://127.0.0.1:50634/devtools/browser/de9a5a5b-...",
-  "http": "127.0.0.1:50634",
-  "cdpUrl": "ws://127.0.0.1:50634/devtools/browser/de9a5a5b-...",
-  "debugPort": 50634
+  "ws": "ws://127.0.0.1:54033/cdp/<ticket>",
+  "http": "127.0.0.1:54033/cdp/<ticket>",
+  "cdpUrl": "ws://127.0.0.1:54033/cdp/<ticket>",
+  "debugPort": 54033
 }
 ```
 
-- 每次通过 API 启动都会随机分配回环调试端口；关闭/重新打开后端口会变化，请以当次 `open` 返回值为准
-- `ws` / `cdpUrl` 可直接传给 `connectOverCDP`，`http` 需补全为 `http://127.0.0.1:<端口>`（Playwright 两种地址都支持）
-- 接管的是**同一个已启动浏览器**：代理、时区、语言、`fpseed`、WebRTC 防泄漏参数、登录状态都继续沿用；桌面端手动启动不暴露 CDP
+- `debugPort` 是 API 监听端口。每个连接凭证有效期 60 秒，只能发起一次 WebSocket 连接。已建立的连接不受这 60 秒限制。断开后通过 `connect` 重新获取地址，无需重启浏览器。
+- `ws` / `cdpUrl` 可直接传给 Playwright。`http` 需在完整返回值前添加 `http://` 并保留凭证路径，支持 `/json/version` 发现。请勿记录完整凭证。
+- 接管的是**同一个已启动浏览器**：代理、时区、语言、`fpseed`、WebRTC 防泄漏参数、登录状态都继续沿用
 
 JavaScript（`npm i playwright-core` 或 `playwright`）：
 
@@ -259,7 +260,7 @@ go vet ./...
 
 - 服务端：认证/会话、租户隔离、分组 CRUD（排序、窗口计数、重命名同步、删除解绑、租户隔离）、代理 CRUD、API 模式环境同步、CLI 模式环境记录（含分组绑定与校验）、设置模式校验。
 - YSBrowser Local API 客户端：分页、环境创建/启停、proxyConfig、错误响应、顶层响应解析。
-- 桌面端：`cli.go` 参数拼装（`--user-data-dir`/`--fpseed`/时区/语言/`--chrome-version`/`--platformversion`/代理/认证/标签页/附加参数、无 `--api-key`）、版本格式校验与持久化、左侧锚点跳转与滚动高亮（基础设置/指纹设置/区域与网络/高级设置）、浏览器与系统指纹区块（内核版本、设备、OS、UA 预览/换一换）、默认 WebRTC 防泄漏参数及附加参数覆盖、附加参数防覆盖校验、CDP 调试参数仅 API 启动添加（UI 启动不带）、`DevToolsActivePort` 解析与超时、profile 目录安全创建/清理、代理出口 IP 查询（真实本地 HTTP 代理 + `Proxy-Authorization` 校验）。
+- 桌面端：`cli.go` 参数拼装（`--user-data-dir`/`--fpseed`/时区/语言/`--chrome-version`/`--platformversion`/代理/认证/标签页/附加参数、无 `--api-key`）、版本格式校验与持久化、左侧锚点跳转与滚动高亮（基础设置/指纹设置/区域与网络/高级设置）、浏览器与系统指纹区块（内核版本、设备、OS、UA 预览/换一换）、默认 WebRTC 防泄漏参数及附加参数覆盖、附加参数防覆盖校验、手动、批量和 API 启动均添加 CDP 调试参数、`DevToolsActivePort` 解析与超时、profile 目录安全创建/清理、代理出口 IP 查询（真实本地 HTTP 代理 + `Proxy-Authorization` 校验）。
 - 内建 API 模式：`internal/browserapi` 单元测试（鉴权、状态、环境列表、启停参数、CDP 字段 `ws`/`http`/`cdpUrl`/`debugPort`、错误状态码、代理测试、服务关闭）；桌面端集成测试（设置卡片启停与配置持久化、自动重载启动、随机生成 Key、真实 HTTP 调用 open/close/list/status/proxies/test、共享启动参数与 UI/服务端状态同步、重复启停冲突、关闭后清理 CDP 端点）。
 - 多语言：目录校验（`mygo i18n check -generated`）；桌面端 `TestLanguageSwitchChineseEnglish` 覆盖登录页/主界面/环境列表/设置/代理/分组/删除弹窗的中英文切换、验证提示与下拉选项，以及切回中文。
 - MyGo native UI（`ui.Tester`）：登录注册、表单校验、设置保存与固定命令行模式（无商业版 Local API 切换）、环境多选/全选/半选/筛选后全选/批量启动/批量关闭/批量删除（确认、取消、运行中环境先关闭、服务端记录与本地 profile 清理）/取消选择、分组管理完整流程（添加/编辑/排序/复制/搜索/删除、环境绑定与移动分组、删除分组后窗口变为未分组）、代理增删、CLI 模式完整流程（新建 profile → 启动（fake 进程捕获参数）→ 出口 IP 更新 → 关闭 → 再次启动并删除）、API 模式完整流程（mock YSBrowser 服务）。

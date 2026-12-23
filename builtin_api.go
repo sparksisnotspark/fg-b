@@ -57,7 +57,7 @@ func normalizeBuiltinAPIConfig(cfg builtinAPIConfig) builtinAPIConfig {
 }
 
 // effectiveHost is the address the API actually listens on: non-loopback
-// binding and CDP relays are only used when remote access is explicitly on.
+// binding is only used when remote access is explicitly on.
 func (c builtinAPIConfig) effectiveHost() string {
 	if !c.AllowRemote {
 		return defaultBuiltinAPIHost
@@ -414,6 +414,7 @@ func (a *App) saveBuiltinAPISettings(c *ui.Context) {
 // builtinAPIController implements browserapi.Controller on top of the app's
 // command-line browser launcher and saved state snapshots.
 type builtinAPIController struct {
+	cdpTickets
 	app *App
 }
 
@@ -508,21 +509,26 @@ func (c *builtinAPIController) OpenBrowser(ctx context.Context, req browserapi.O
 	if err != nil {
 		return browserapi.OpenResult{}, err
 	}
-	info, err := c.app.launchCLIProcessDebug(row, exePath, proxy, req.RequestHost)
+	info, err := c.app.launchCLIProcess(row, exePath, proxy)
 	if err != nil {
 		return browserapi.OpenResult{}, builtinAPIError(err)
 	}
 	env := envRowToAPI(row, true, info.IP)
 	result := browserapi.OpenResult{Environment: env, IP: info.IP, Location: info.Location}
-	if info.HasCDP {
-		result.CDPInfo = browserapi.CDPInfo{
-			WS:        info.CDP.WS,
-			HTTP:      info.CDP.HTTP,
-			CDPUrl:    info.CDP.WS,
-			DebugPort: info.CDP.Port,
-		}
-	}
+	result.CDPInfo = c.issueCDP(ctx, req.RequestHost, row.RecordID, info.CDP)
 	return result, nil
+}
+
+func (c *builtinAPIController) ConnectBrowser(ctx context.Context, req browserapi.OpenRequest) (browserapi.OpenResult, error) {
+	row, err := c.resolveRow(req)
+	if err != nil {
+		return browserapi.OpenResult{}, err
+	}
+	info, ok := c.app.procs.getCDP(row.RecordID)
+	if !ok {
+		return browserapi.OpenResult{}, browserapi.Errorf(http.StatusConflict, "No active CDP session")
+	}
+	return browserapi.OpenResult{Environment: envRowToAPI(row, true, ""), CDPInfo: c.issueCDP(ctx, req.RequestHost, row.RecordID, info)}, nil
 }
 
 func (c *builtinAPIController) CloseBrowser(ctx context.Context, req browserapi.OpenRequest) (browserapi.CloseResult, error) {

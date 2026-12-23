@@ -108,7 +108,7 @@
   "builtinHostLabel": "Listen address",
   "builtinHostAria": "Built-in API listen address",
   "builtinRemoteEnable": "Allow remote access (non-loopback listen + CDP relay)",
-  "builtinRemoteHint": "When off, the API always listens on 127.0.0.1 and no CDP relay starts; when on, the listen address above is used. Exposing the API/CDP to a network is risky (CDP has no auth); use a firewall or VPN.",
+  "builtinRemoteHint": "API and CDP share one port. Remote access off binds only to 127.0.0.1. When enabled, the address above applies. Restrict access with a firewall or VPN.",
   "builtinPortLabel": "Listen port",
   "builtinPortAria": "Built-in API port",
   "builtinKeyPlaceholder": "Leave empty to generate automatically",

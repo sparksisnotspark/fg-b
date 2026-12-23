@@ -70,7 +70,7 @@ type exitLookup func(ctx context.Context, p apitypes.Proxy) (proxyExitInfo, erro
 type chainLookup func(ctx context.Context, inner, outer *apitypes.Proxy) (proxyExitInfo, error)
 
 // cdpInfo is the loopback DevTools endpoint written by Chromium to the
-// profile's DevToolsActivePort file for API-opened browsers.
+// profile's DevToolsActivePort file for FG-B-managed browsers.
 type cdpInfo struct {
 	Port int
 	WS   string
@@ -141,20 +141,18 @@ func (m *procManager) remove(id int64, p browserProcess) {
 	}
 }
 
-// setCDP records the DevTools endpoint for a running process. It reports
-// whether the process is still tracked, so a relay started concurrently can be
-// cleaned up if the process already exited.
-func (m *procManager) setCDP(id int64, info cdpInfo) bool {
+// setCDP rejects stale endpoints if the process exited or was replaced.
+func (m *procManager) setCDP(id int64, p browserProcess, info cdpInfo) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.procs[id]; !ok {
+	if m.procs[id] != p {
 		return false
 	}
 	m.cdp[id] = info
 	return true
 }
 
-// getCDP returns the DevTools endpoint of a running API-opened process.
+// getCDP returns the DevTools endpoint of a running FG-B-managed process.
 func (m *procManager) getCDP(id int64) (cdpInfo, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -226,21 +224,12 @@ func hasWebRTCPolicyOverride(extra []string) bool {
 // buildCLIArgs assembles the launch arguments for the modified Chromium
 // YSbrowser build (selfshore/yuese-code). No API key or local service is used.
 func buildCLIArgs(r envRow, proxy *apitypes.Proxy) []string {
-	return buildCLIArgsWithOptions(r, proxy, false)
-}
-
-// buildCLIArgsWithOptions is buildCLIArgs with optional CDP support. The
-// built-in API enables remote debugging (ephemeral loopback port) so it can
-// return a Playwright/CDP endpoint like BitBrowser's /browser/open; UI launches
-// leave it off.
-func buildCLIArgsWithOptions(r envRow, proxy *apitypes.Proxy, debug bool) []string {
-	return buildCLIArgsWithConfig(r, proxy, launchFlags{debug: debug})
+	return buildCLIArgsWithConfig(r, proxy, launchFlags{})
 }
 
 // launchFlags are the non-environment launch settings applied on top of the
 // environment's own configuration.
 type launchFlags struct {
-	debug         bool
 	disableImages bool
 	startURL      string
 }
@@ -276,11 +265,9 @@ func buildCLIArgsWithConfig(r envRow, proxy *apitypes.Proxy, opt launchFlags) []
 	if opt.disableImages {
 		args = append(args, "--blink-settings=imagesEnabled=false")
 	}
-	if opt.debug {
-		// Port 0 picks a free loopback port; Chromium writes the chosen port
-		// and browser WebSocket path into <profile>/DevToolsActivePort.
-		args = append(args, "--remote-debugging-port=0")
-	}
+	// Port 0 picks a free loopback port; Chromium writes the chosen port
+	// and browser WebSocket path into <profile>/DevToolsActivePort.
+	args = append(args, "--remote-debugging-port=0")
 	if proxy != nil {
 		args = append(args, "--proxy-server="+proxyServerURL(*proxy))
 		if proxy.Username != "" || proxy.Password != "" {
@@ -358,7 +345,7 @@ func validateExtraArgs(raw string) error {
 	}
 	for _, tok := range splitArgs(raw) {
 		lower := strings.ToLower(tok)
-		for _, managed := range []string{"--user-data-dir", "--proxy-server", "--proxy-auth", "--fpseed", "--chrome-version", "--platformversion"} {
+		for _, managed := range []string{"--remote-debugging-port", "--remote-debugging-address", "--remote-debugging-pipe", "--user-data-dir", "--proxy-server", "--proxy-auth", "--fpseed", "--chrome-version", "--platformversion"} {
 			if lower == managed || strings.HasPrefix(lower, managed+"=") {
 				return errors.New(locales.CliExtraArgOverride(managed))
 			}

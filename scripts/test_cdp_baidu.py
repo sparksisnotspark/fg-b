@@ -11,7 +11,6 @@ import json
 import os
 import socket
 import sys
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -69,6 +68,9 @@ class BuiltinAPI:
             body["requestHost"] = request_host
         return self.request("POST", "/api/browser/open", body, timeout=120)
 
+    def connect(self, env_id):
+        return self.request("POST", "/api/browser/connect", {"environmentId": env_id})
+
     def close(self, env_id):
         return self.request("POST", f"/api/browser/close/{env_id}", {}, timeout=60)
 
@@ -94,7 +96,7 @@ def check_tcp(ws_url):
     except OSError as e:
         raise SystemExit(
             f"CDP 端口不可达 {host}:{port}: {e}\n"
-            "远程测试时需确认系统防火墙/云安全组放行该随机端口；"
+            "请检查内建 API 监听端口和网络访问权限；"
             "或者把脚本放到浏览器所在机器上本地运行。"
         )
 
@@ -126,22 +128,17 @@ def main():
     env_id = int(env["id"])
     print(f"使用环境: id={env_id} profile={env.get('profileName')}")
 
-    # 清理可能残留的运行状态，保证本次拿到一个新的 CDP 地址。
-    if env.get("running"):
-        try:
-            api.close(env_id)
-            time.sleep(1)
-        except RuntimeError as e:
-            print(f"关闭旧实例失败（忽略）: {e}")
-
     opened = False
     try:
-        info = api.open(env_id)
-        opened = True
+        if env.get("running"):
+            info = api.connect(env_id)
+        else:
+            info = api.open(env_id)
+            opened = True
         ws = info.get("cdpUrl") or info.get("ws")
         if not ws:
-            raise SystemExit(f"open 响应没有 CDP 地址: {info}")
-        print(f"浏览器已启动，CDP: {ws}")
+            raise SystemExit("API 响应没有 CDP 地址")
+        print("已获取 CDP 连接地址")
         check_tcp(ws)
 
         # 连接远端/本机 CDP 时不要被本机 HTTP 代理劫持。

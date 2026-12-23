@@ -61,7 +61,7 @@ type OpenRequest struct {
 
 // CDPInfo is the Chrome DevTools Protocol endpoint of a browser started via
 // the API. WS and HTTP mirror the BitBrowser /browser/open response: WS is the
-// browser WebSocket URL and HTTP is host:port without a scheme.
+// browser WebSocket URL and HTTP is the discovery base without a scheme, including any ticket path.
 type CDPInfo struct {
 	WS        string `json:"ws,omitempty"`
 	HTTP      string `json:"http,omitempty"`
@@ -142,6 +142,7 @@ type Server struct {
 	mu      sync.Mutex
 	ln      net.Listener
 	httpSrv *http.Server
+	cancel  context.CancelFunc
 	done    chan struct{}
 }
 
@@ -176,10 +177,12 @@ func (s *Server) Listen(addr string) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: s.mux, ReadHeaderTimeout: 10 * time.Second}
+	ctx, cancel := context.WithCancel(context.Background())
+	srv := &http.Server{BaseContext: func(net.Listener) context.Context { return ctx }, Handler: s.mux, ReadHeaderTimeout: 10 * time.Second}
 	done := make(chan struct{})
 	s.mu.Lock()
 	s.ln = ln
+	s.cancel = cancel
 	s.httpSrv = srv
 	s.done = done
 	s.mu.Unlock()
@@ -213,6 +216,11 @@ func (s *Server) BaseURL() string {
 func (s *Server) Close() error {
 	s.mu.Lock()
 	srv := s.httpSrv
+	// Server.Close alone leaves upgraded CDP streams alive.
+	if s.cancel != nil {
+		s.cancel()
+		s.cancel = nil
+	}
 	done := s.done
 	s.httpSrv = nil
 	s.ln = nil
@@ -232,7 +240,16 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.Handle("GET /api/status", s.auth(s.handleStatus))
 	mux.Handle("GET /api/environments", s.auth(s.handleList))
-	mux.Handle("POST /api/browser/open", s.auth(s.handleOpen))
+	mux.Handle("POST /api/browser/open", s.auth(browserHandler(s.ctrl.OpenBrowser)))
+	if c, ok := s.ctrl.(interface {
+		ConnectBrowser(context.Context, OpenRequest) (OpenResult, error)
+		ServeCDP(http.ResponseWriter, *http.Request)
+	}); ok {
+		mux.Handle("POST /api/browser/connect", s.auth(browserHandler(c.ConnectBrowser)))
+		mux.HandleFunc("GET /cdp/{ticket}", c.ServeCDP)
+		mux.HandleFunc("GET /cdp/{ticket}/json/version", c.ServeCDP)
+		mux.HandleFunc("GET /cdp/{ticket}/json/version/{$}", c.ServeCDP)
+	}
 	mux.Handle("POST /api/browser/close", s.auth(s.handleClose))
 	mux.Handle("POST /api/browser/close/{id}", s.auth(s.handleClose))
 	mux.Handle("POST /api/proxies/test", s.auth(s.handleProxyTest))
@@ -282,23 +299,26 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"environments": envs})
 }
 
-func (s *Server) handleOpen(w http.ResponseWriter, r *http.Request) {
-	var req OpenRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+func browserHandler(fn func(context.Context, OpenRequest) (OpenResult, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req OpenRequest
+		if err := decodeJSON(w, r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := validateSelector(req); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		req.RequestHost = r.Host
+		res, err := fn(r.Context(), req)
+		if err != nil {
+			writeControllerError(w, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, res)
 	}
-	if err := validateSelector(req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	req.RequestHost = r.Host
-	res, err := s.ctrl.OpenBrowser(r.Context(), req)
-	if err != nil {
-		writeControllerError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleClose(w http.ResponseWriter, r *http.Request) {

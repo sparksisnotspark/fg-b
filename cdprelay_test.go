@@ -2,66 +2,17 @@ package main
 
 import (
 	"context"
-	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"fg-b/internal/apitypes"
 )
-
-func TestCDPRelayForwardsAndCloses(t *testing.T) {
-	backend, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = backend.Close() })
-	go func() {
-		for {
-			c, err := backend.Accept()
-			if err != nil {
-				return
-			}
-			go func(c net.Conn) {
-				defer c.Close()
-				_, _ = io.Copy(c, c)
-			}(c)
-		}
-	}()
-
-	relay, err := startCDPRelay("0.0.0.0", backend.Addr().(*net.TCPAddr).Port)
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(relay.Port()))
-	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.Write([]byte("ping")); err != nil {
-		t.Fatal(err)
-	}
-	buf := make([]byte, 4)
-	if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "ping" {
-		t.Fatalf("relay echo = %q err=%v", buf, err)
-	}
-
-	if err := relay.Close(); err != nil {
-		t.Fatal(err)
-	}
-	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-	if _, err := conn.Read(buf); err == nil {
-		t.Fatal("active relay connection stayed open after Close")
-	}
-	_ = conn.Close()
-	if c, err := net.DialTimeout("tcp", addr, 300*time.Millisecond); err == nil {
-		_ = c.Close()
-		t.Fatal("relay still listening after Close")
-	}
-}
 
 func TestBuiltinAPIHostHelpers(t *testing.T) {
 	for _, host := range []string{"127.0.0.1", "0.0.0.0", "::", "192.168.1.10", "localhost", "my-host.local"} {
@@ -169,30 +120,64 @@ func TestBuiltinAPINonLoopbackUsesCDPRelay(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("open = %d body=%v", status, body)
 	}
-	debugPort := int(body["debugPort"].(float64))
-	if debugPort <= 0 || debugPort == fakeCDPPort {
-		t.Fatalf("debugPort = %d, want relay ephemeral port (not %d)", debugPort, fakeCDPPort)
+	assertSharedCDP(t, base, body)
+	old := body["http"].(string)
+	status, body = builtinAPIRequest(t, http.MethodPost, base+"/api/browser/connect", "relay-key-123456", map[string]any{"environmentId": row.RecordID})
+	if status != 200 || body["http"] == old {
+		t.Fatalf("connect %d %v", status, body)
 	}
-	wantWS := "ws://127.0.0.1:" + strconv.Itoa(debugPort) + fakeCDPWS
-	wantHTTP := "127.0.0.1:" + strconv.Itoa(debugPort)
-	if body["ws"] != wantWS || body["http"] != wantHTTP || body["cdpUrl"] != wantWS {
-		t.Fatalf("open CDP fields = %v", body)
-	}
-	if cdp, ok := a.procs.getCDP(row.RecordID); !ok || cdp.Port != debugPort || cdp.WS != wantWS {
-		t.Fatalf("tracked CDP = %+v ok=%v", cdp, ok)
-	}
-	if c, err := net.DialTimeout("tcp", wantHTTP, 2*time.Second); err != nil {
-		t.Fatalf("relay not listening at %s: %v", wantHTTP, err)
-	} else {
-		_ = c.Close()
-	}
-
+	assertSharedCDP(t, base, body)
 	status, body = builtinAPIRequest(t, http.MethodPost, base+"/api/browser/close/"+strconv.FormatInt(row.RecordID, 10), "relay-key-123456", nil)
 	if status != http.StatusOK || body["closed"] != true {
 		t.Fatalf("close = %d body=%v", status, body)
 	}
-	if c, err := net.DialTimeout("tcp", wantHTTP, 300*time.Millisecond); err == nil {
-		_ = c.Close()
-		t.Fatal("relay still listening after close")
+	status, _ = builtinAPIRequest(t, http.MethodGet, "http://"+old+"/json/version", "", nil)
+	if status != 404 {
+		t.Fatalf("stale CDP returned %d", status)
+	}
+}
+
+func assertSharedCDP(t *testing.T, base string, body map[string]any) {
+	t.Helper()
+	authority := strings.TrimPrefix(base, "http://")
+	_, port, _ := net.SplitHostPort(authority)
+	endpoint := body["http"].(string)
+	if !strings.HasPrefix(endpoint, authority+"/cdp/") || body["ws"] != "ws://"+endpoint || body["ws"] != body["cdpUrl"] || strconv.Itoa(int(body["debugPort"].(float64))) != port {
+		t.Fatalf("CDP fields %v", body)
+	}
+	status, data := builtinAPIRequest(t, http.MethodGet, "http://"+endpoint+"/json/version/", "", nil)
+	if status != 200 || data["webSocketDebuggerUrl"] != body["ws"] {
+		t.Fatalf("discovery %d %v", status, data)
+	}
+}
+
+func TestCDPTicketExpiryAndIsolation(t *testing.T) {
+	a := newTestApp()
+	c := &builtinAPIController{app: a}
+	ctx := context.WithValue(context.Background(), http.LocalAddrContextKey, &net.TCPAddr{Port: 8765})
+	for i := int64(1); i <= 2; i++ {
+		proc := newFakeBrowserProcess()
+		a.procs.set(i, proc)
+		info := cdpInfo{Port: 9000 + int(i), Path: "/devtools/browser/test"}
+		a.procs.setCDP(i, proc, info)
+		endpoint := c.issueCDP(ctx, "127.0.0.1:8765", i, info)
+		token := strings.TrimPrefix(endpoint.HTTP, "127.0.0.1:8765/cdp/")
+		if i == 1 {
+			ticket := c.pending[token]
+			ticket.expires = time.Now().Add(-time.Second)
+			c.pending[token] = ticket
+		} else {
+			a.procs.remove(i, proc)
+			next := newFakeBrowserProcess()
+			a.procs.set(i, next)
+			a.procs.setCDP(i, next, cdpInfo{Port: info.Port, Path: "/devtools/browser/replacement"})
+		}
+		r := httptest.NewRequest("GET", "http://"+endpoint.HTTP+"/json/version", nil)
+		r.SetPathValue("ticket", token)
+		w := httptest.NewRecorder()
+		c.ServeCDP(w, r)
+		if w.Code != 404 {
+			t.Fatalf("invalid ticket returned %d", w.Code)
+		}
 	}
 }

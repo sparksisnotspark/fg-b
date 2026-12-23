@@ -111,7 +111,7 @@
   "builtinHostLabel": "监听地址",
   "builtinHostAria": "内建 API 监听地址",
   "builtinRemoteEnable": "允许远程访问（非回环监听 + CDP 转发）",
-  "builtinRemoteHint": "关闭时始终只监听 127.0.0.1 且不启动 CDP 转发；开启后才使用上方监听地址。局域网/CDP 无鉴权暴露有风险，请配合防火墙或 VPN。",
+  "builtinRemoteHint": "API 和 CDP 共用同一端口。关闭远程访问时仅监听 127.0.0.1。开启后使用上方监听地址，请通过防火墙或 VPN 限制访问。",
   "builtinPortLabel": "监听端口",
   "builtinPortAria": "内建 API 端口",
   "builtinKeyPlaceholder": "留空自动生成",

@@ -1330,13 +1330,13 @@ func (msgs Messages) BuiltinRemoteEnable() string {
 	return Catalog.Format(msgs.locale, "builtinRemoteEnable", nil)
 }
 
-// BuiltinRemoteHint says "关闭时始终只监听 127.0.0.1 且不启动 CDP 转发；开启后才使用上方监听地址。局域网/CDP …"
+// BuiltinRemoteHint says "API 和 CDP 共用同一端口。关闭远程访问时仅监听 127.0.0.1…"
 // in the language the app shows.
 func BuiltinRemoteHint() string {
 	return i18n.Say(func(l string) string { return In(l).BuiltinRemoteHint() })
 }
 
-// BuiltinRemoteHint says "关闭时始终只监听 127.0.0.1 且不启动 CDP 转发；开启后才使用上方监听地址。局域网/CDP …"
+// BuiltinRemoteHint says "API 和 CDP 共用同一端口。关闭远程访问时仅监听 127.0.0.1…"
 // in the language of msgs.
 func (msgs Messages) BuiltinRemoteHint() string {
 	return Catalog.Format(msgs.locale, "builtinRemoteHint", nil)

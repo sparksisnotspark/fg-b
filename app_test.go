@@ -1120,7 +1120,7 @@ func (f *fakeProcRunner) start(exe string, args []string) (browserProcess, error
 	f.exe = exe
 	f.args = append(f.args, append([]string(nil), args...))
 	f.procs = append(f.procs, p)
-	// API launches request CDP: mimic Chromium writing DevToolsActivePort.
+	// All CLI launches request CDP: mimic Chromium writing DevToolsActivePort.
 	if slices.Contains(args, "--remote-debugging-port=0") {
 		if dir := userDataDirFromArgs(args); dir != "" {
 			_ = os.WriteFile(filepath.Join(dir, "DevToolsActivePort"), []byte(strconv.Itoa(fakeCDPPort)+"\n"+fakeCDPWS+"\n"), 0o600)
@@ -1736,10 +1736,7 @@ func TestBuiltinAPIMode(t *testing.T) {
 		t.Fatalf("open result = %v", body)
 	}
 	wantWS := "ws://127.0.0.1:" + strconv.Itoa(fakeCDPPort) + fakeCDPWS
-	wantHTTP := "127.0.0.1:" + strconv.Itoa(fakeCDPPort)
-	if body["ws"] != wantWS || body["http"] != wantHTTP || body["cdpUrl"] != wantWS || body["debugPort"].(float64) != fakeCDPPort {
-		t.Fatalf("open CDP fields = %v", body)
-	}
+	assertSharedCDP(t, base, body)
 	if cdp, ok := a.procs.getCDP(savedEnv.ID); !ok || cdp.WS != wantWS || cdp.Port != fakeCDPPort {
 		t.Fatalf("tracked CDP = %+v ok=%v", cdp, ok)
 	}
@@ -2594,6 +2591,11 @@ func TestEnvironmentBatchSelectionAndActions(t *testing.T) {
 	if statusByID[ids["env-a"]] != 1 || statusByID[ids["env-b"]] != 1 || statusByID[ids["env-c"]] != 0 {
 		t.Fatalf("server statuses after batch start = %v", statusByID)
 	}
+	for _, name := range []string{"env-a", "env-b"} {
+		if _, ok := a.procs.getCDP(ids[name]); !ok {
+			t.Fatalf("missing batch CDP for %s", name)
+		}
+	}
 	if !tt.HasText("已启动 2 个环境") {
 		t.Fatalf("batch start toast missing: %v", tt.Texts())
 	}
@@ -3075,8 +3077,11 @@ func TestCLIEnvironmentLifecycle(t *testing.T) {
 	if hasArgPrefix(args, "--api-key") {
 		t.Fatalf("CLI launch must not use --api-key: %v", args)
 	}
-	if slices.Contains(args, "--remote-debugging-port=0") {
-		t.Fatalf("UI launch must not expose CDP by default: %v", args)
+	if !slices.Contains(args, "--remote-debugging-port=0") {
+		t.Fatalf("UI launch missing CDP: %v", args)
+	}
+	if _, ok := a.procs.getCDP(row.RecordID); !ok {
+		t.Fatal("manual launch did not register CDP")
 	}
 	if lookupCalls != 1 {
 		t.Fatalf("exit lookup calls = %d, want 1", lookupCalls)

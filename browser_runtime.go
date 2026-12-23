@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -140,28 +139,13 @@ func (a *App) readSnapshot() (envs []envRow, proxies []apitypes.Proxy, exePath s
 // DevTools/CDP endpoint of the started browser.
 type cliLaunchResult struct {
 	proxyExitInfo
-	CDP    cdpInfo
-	HasCDP bool
+	CDP cdpInfo
 }
 
 // launchCLIProcess starts the modified YSbrowser for row with the CLI flags,
 // tracks the process, queries its exit IP and persists its state. It is shared
 // by the desktop UI and the built-in API server.
 func (a *App) launchCLIProcess(row envRow, exePath string, proxy *apitypes.Proxy) (cliLaunchResult, error) {
-	return a.launchCLIProcessWithOptions(row, exePath, proxy, false, "")
-}
-
-// launchCLIProcessDebug is launchCLIProcess with an ephemeral CDP debugging
-// port enabled, used by the built-in API so callers can drive the browser with
-// Playwright or any Chrome DevTools Protocol client. When the built-in API
-// listens on a non-loopback address, a per-environment TCP relay exposes the
-// loopback CDP port on that address and requestHost is used to pick the
-// advertised host.
-func (a *App) launchCLIProcessDebug(row envRow, exePath string, proxy *apitypes.Proxy, requestHost string) (cliLaunchResult, error) {
-	return a.launchCLIProcessWithOptions(row, exePath, proxy, true, requestHost)
-}
-
-func (a *App) launchCLIProcessWithOptions(row envRow, exePath string, proxy *apitypes.Proxy, debug bool, requestHost string) (cliLaunchResult, error) {
 	exePath = strings.TrimSpace(exePath)
 	if exePath == "" {
 		return cliLaunchResult{}, errors.New(locales.RuntimeNoExe())
@@ -171,6 +155,9 @@ func (a *App) launchCLIProcessWithOptions(row envRow, exePath string, proxy *api
 	}
 	if row.RecordID <= 0 {
 		return cliLaunchResult{}, errors.New(locales.RuntimeNoRecordID())
+	}
+	if err := validateExtraArgs(row.ExtraArgs); err != nil {
+		return cliLaunchResult{}, err
 	}
 	if !a.procs.reserve(row.RecordID) {
 		return cliLaunchResult{}, errBrowserRunning
@@ -188,12 +175,10 @@ func (a *App) launchCLIProcessWithOptions(row envRow, exePath string, proxy *api
 	if err := ensureProfileDir(row.ProfileDir); err != nil {
 		return cliLaunchResult{}, errors.New(locales.RuntimeMkdirFailed(err.Error()))
 	}
-	if debug {
-		// A stale DevToolsActivePort from an earlier launch must never be
-		// mistaken for the new process's endpoint.
-		_ = os.Remove(filepath.Join(row.ProfileDir, "DevToolsActivePort"))
+	// Do not attach to a previous browser if its endpoint file cannot be cleared.
+	if err := os.Remove(filepath.Join(row.ProfileDir, "DevToolsActivePort")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return cliLaunchResult{}, err
 	}
-
 	cfg, proxies := a.readLaunchSnapshot()
 	outer, err := resolveGlobalOuter(cfg, proxies)
 	if err != nil {
@@ -208,7 +193,7 @@ func (a *App) launchCLIProcessWithOptions(row envRow, exePath string, proxy *api
 		relay = rl
 		browserProxy = &apitypes.Proxy{Type: "socks5", Host: "127.0.0.1", Port: rl.Port()}
 	}
-	flags := launchFlags{debug: debug}
+	flags := launchFlags{}
 	if cfg.Enabled {
 		flags.disableImages = cfg.DisableImages
 		flags.startURL = cfg.StartURL
@@ -228,7 +213,6 @@ func (a *App) launchCLIProcessWithOptions(row envRow, exePath string, proxy *api
 	go func() {
 		_ = p.Wait()
 		a.procs.remove(row.RecordID, p)
-		a.cdpRelays.close(row.RecordID)
 		a.relays.close(row.RecordID)
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -238,35 +222,17 @@ func (a *App) launchCLIProcessWithOptions(row envRow, exePath string, proxy *api
 		a.postUI(func() { a.setEnvStatusByRecord(row.RecordID, 0, "") })
 	}()
 
-	var cdp cdpInfo
-	if debug {
-		got, derr := waitForDevToolsActivePort(row.ProfileDir, 15*time.Second)
-		if derr != nil {
-			_ = a.stopProcessTree(row.RecordID)
-			return cliLaunchResult{}, derr
+	cdp, err := waitForDevToolsActivePort(row.ProfileDir, 15*time.Second)
+	if err != nil {
+		// A user may have restarted the environment while we waited.
+		if a.procs.get(row.RecordID) == p {
+			_ = p.Kill()
+			a.procs.remove(row.RecordID, p)
 		}
-		if bindHost := normalizeBindHost(a.builtinAPI.BindHost()); !isLoopbackHost(bindHost) {
-			relay, rerr := startCDPRelay(bindHost, got.Port)
-			if rerr != nil {
-				_ = a.stopProcessTree(row.RecordID)
-				return cliLaunchResult{}, errors.New(locales.RuntimeCDPRelayFailed(rerr.Error()))
-			}
-			a.cdpRelays.set(row.RecordID, relay)
-			host := cdpExposedHost(bindHost, requestHost)
-			portStr := strconv.Itoa(relay.Port())
-			hostPort := net.JoinHostPort(host, portStr)
-			got = cdpInfo{
-				Port: relay.Port(),
-				WS:   fmt.Sprintf("ws://%s%s", hostPort, got.Path),
-				HTTP: hostPort,
-				Path: got.Path,
-			}
-		}
-		cdp = got
-		if !a.procs.setCDP(row.RecordID, cdp) {
-			a.cdpRelays.close(row.RecordID)
-			return cliLaunchResult{}, errors.New(locales.RuntimeCDPTimeout())
-		}
+		return cliLaunchResult{}, err
+	}
+	if !a.procs.setCDP(row.RecordID, p, cdp) {
+		return cliLaunchResult{}, errors.New(locales.RuntimeCDPTimeout())
 	}
 	a.postUI(func() { a.setEnvStatusByRecord(row.RecordID, 1, "") })
 
@@ -295,7 +261,7 @@ func (a *App) launchCLIProcessWithOptions(row envRow, exePath string, proxy *api
 		ip := info.IP
 		a.postUI(func() { a.setEnvStatusByRecord(row.RecordID, 1, ip) })
 	}
-	return cliLaunchResult{proxyExitInfo: info, CDP: cdp, HasCDP: debug}, nil
+	return cliLaunchResult{proxyExitInfo: info, CDP: cdp}, nil
 }
 
 // waitForDevToolsActivePort reads the port and browser WebSocket path Chromium

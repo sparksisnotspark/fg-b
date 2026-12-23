@@ -94,17 +94,15 @@ func TestBuildCLIArgs(t *testing.T) {
 		t.Errorf("WebRTC override should be allowed in extra args: %v", err)
 	}
 
-	// UI launches leave CDP off; API launches add an ephemeral debugging port.
-	if slices.Contains(args, "--remote-debugging-port=0") {
-		t.Errorf("UI args must not enable remote debugging: %v", args)
+	if !slices.Contains(args, "--remote-debugging-port=0") {
+		t.Fatalf("missing loopback CDP: %v", args)
 	}
-	debugArgs := buildCLIArgsWithOptions(envRow{ProfileDir: "/p", ExtraArgs: "--window-size=800,600"}, proxy, true)
-	if !slices.Contains(debugArgs, "--remote-debugging-port=0") {
-		t.Errorf("debug args missing --remote-debugging-port=0: %v", debugArgs)
+	for _, flag := range []string{"--remote-debugging-port=9222", "--remote-debugging-address=0.0.0.0", "--remote-debugging-pipe"} {
+		if validateExtraArgs(flag) == nil {
+			t.Errorf("CDP override accepted: %s", flag)
+		}
 	}
-	if !slices.Contains(debugArgs, defaultWebRTCPolicyArg) || !slices.Contains(debugArgs, "--proxy-server=http://us.proxy.test:8080") {
-		t.Errorf("debug args lost managed args: %v", debugArgs)
-	}
+
 }
 
 func TestBuildCLIArgsWithGlobalLaunchConfig(t *testing.T) {

@@ -1,176 +1,105 @@
 package main
 
 import (
-	"io"
+	"context"
+	"crypto/rand"
+	"encoding/json"
 	"net"
+	"net/http"
+	"net/http/httputil"
 	"strconv"
+	"strings"
 	"sync"
+	"time"
+
+	"fg-b/internal/browserapi"
 )
 
-// cdpRelay forwards TCP connections from a configurable listener address to a
-// browser's loopback CDP port. The modified Chromium build only exposes CDP on
-// 127.0.0.1, so the built-in API starts one relay per opened browser when the
-// API itself listens on a non-loopback address.
-type cdpRelay struct {
-	ln     net.Listener
-	target string
-
-	mu     sync.Mutex
-	closed bool
-	conns  map[net.Conn]struct{}
-	done   chan struct{}
+// Tickets belong to one API server instance and one browser lifetime.
+// Only a successful lookup for a WebSocket upgrade consumes a ticket.
+type cdpTicket struct {
+	owner   int64
+	target  cdpInfo
+	ws      string
+	expires time.Time
 }
 
-// startCDPRelay listens on bindHost:0 and forwards every connection to
-// 127.0.0.1:targetPort.
-func startCDPRelay(bindHost string, targetPort int) (*cdpRelay, error) {
-	if bindHost == "" {
-		bindHost = "127.0.0.1"
-	}
-	ln, err := net.Listen("tcp", net.JoinHostPort(bindHost, "0"))
-	if err != nil {
-		return nil, err
-	}
-	r := &cdpRelay{
-		ln:     ln,
-		target: net.JoinHostPort("127.0.0.1", strconv.Itoa(targetPort)),
-		conns:  map[net.Conn]struct{}{},
-		done:   make(chan struct{}),
-	}
-	go r.serve()
-	return r, nil
+type cdpTickets struct {
+	mu      sync.Mutex
+	pending map[string]cdpTicket
 }
 
-// Port is the ephemeral port the relay listens on.
-func (r *cdpRelay) Port() int {
-	return r.ln.Addr().(*net.TCPAddr).Port
-}
-
-// Close stops the listener and closes active connections.
-func (r *cdpRelay) Close() error {
-	r.mu.Lock()
-	if r.closed {
-		r.mu.Unlock()
-		return nil
+func (c *builtinAPIController) issueCDP(ctx context.Context, host string, owner int64, target cdpInfo) browserapi.CDPInfo {
+	addr := ctx.Value(http.LocalAddrContextKey).(*net.TCPAddr)
+	authority := net.JoinHostPort(cdpExposedHost(c.app.builtinAPI.BindHost(), host), strconv.Itoa(addr.Port))
+	token := rand.Text()
+	base := authority + "/cdp/" + token
+	ws := "ws://" + base
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pending == nil {
+		c.pending = make(map[string]cdpTicket)
 	}
-	r.closed = true
-	close(r.done)
-	for c := range r.conns {
-		_ = c.Close()
-	}
-	r.mu.Unlock()
-	return r.ln.Close()
-}
-
-func (r *cdpRelay) track(c net.Conn) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.closed {
-		return false
-	}
-	r.conns[c] = struct{}{}
-	return true
-}
-
-func (r *cdpRelay) untrack(c net.Conn) {
-	r.mu.Lock()
-	delete(r.conns, c)
-	r.mu.Unlock()
-}
-
-func (r *cdpRelay) serve() {
-	for {
-		c, err := r.ln.Accept()
-		if err != nil {
-			select {
-			case <-r.done:
-				return
-			default:
-			}
-			if ne, ok := err.(net.Error); ok && ne.Temporary() {
-				continue
-			}
-			return
+	now := time.Now()
+	for k, v := range c.pending {
+		if !now.Before(v.expires) {
+			delete(c.pending, k)
 		}
-		go r.handle(c)
 	}
+	c.pending[token] = cdpTicket{owner, target, ws, now.Add(time.Minute)}
+	return browserapi.CDPInfo{WS: ws, CDPUrl: ws, HTTP: base, DebugPort: addr.Port}
 }
 
-func (r *cdpRelay) handle(client net.Conn) {
-	if !r.track(client) {
-		_ = client.Close()
+func (c *builtinAPIController) ServeCDP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	discovery := strings.HasSuffix(strings.TrimSuffix(r.URL.Path, "/"), "/json/version")
+	upgrade := strings.EqualFold(r.Header.Get("Upgrade"), "websocket") &&
+		r.Header.Get("Sec-WebSocket-Key") != "" &&
+		r.Header.Get("Sec-WebSocket-Version") == "13" &&
+		strings.Contains(strings.ToLower(r.Header.Get("Connection")), "upgrade")
+	if r.Method != "GET" || r.Header.Get("Origin") != "" || (!discovery && !upgrade) {
+		http.Error(w, "Invalid CDP request", http.StatusBadRequest)
 		return
 	}
-	defer func() {
-		r.untrack(client)
-		_ = client.Close()
-	}()
-
-	upstream, err := net.Dial("tcp", r.target)
-	if err != nil {
+	token := r.PathValue("ticket")
+	c.mu.Lock()
+	t, ok := c.pending[token]
+	expired := !time.Now().Before(t.expires)
+	if !discovery || expired {
+		delete(c.pending, token)
+	}
+	c.mu.Unlock()
+	if !ok || expired {
+		http.NotFound(w, r)
 		return
 	}
-	if !r.track(upstream) {
-		_ = upstream.Close()
+	current, live := c.app.procs.getCDP(t.owner)
+	if !live || current != t.target {
+		http.NotFound(w, r)
 		return
 	}
-	defer func() {
-		r.untrack(upstream)
-		_ = upstream.Close()
-	}()
-
-	done := make(chan struct{}, 2)
-	go func() {
-		_, _ = io.Copy(upstream, client)
-		done <- struct{}{}
-	}()
-	go func() {
-		_, _ = io.Copy(client, upstream)
-		done <- struct{}{}
-	}()
-	<-done
-	_ = client.Close()
-	_ = upstream.Close()
-	<-done
-}
-
-// cdpRelayManager tracks per-environment CDP relays so they are closed when
-// the browser process exits or is stopped.
-type cdpRelayManager struct {
-	mu     sync.Mutex
-	relays map[int64]*cdpRelay
-}
-
-func newCDPRelayManager() *cdpRelayManager {
-	return &cdpRelayManager{relays: map[int64]*cdpRelay{}}
-}
-
-func (m *cdpRelayManager) set(owner int64, r *cdpRelay) {
-	m.mu.Lock()
-	old := m.relays[owner]
-	m.relays[owner] = r
-	m.mu.Unlock()
-	if old != nil && old != r {
-		_ = old.Close()
+	if discovery {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"webSocketDebuggerUrl": t.ws})
+		return
 	}
-}
-
-func (m *cdpRelayManager) close(owner int64) {
-	m.mu.Lock()
-	r := m.relays[owner]
-	delete(m.relays, owner)
-	m.mu.Unlock()
-	if r != nil {
-		_ = r.Close()
-	}
-}
-
-func (m *cdpRelayManager) closeAll() {
-	m.mu.Lock()
-	rels := m.relays
-	m.relays = map[int64]*cdpRelay{}
-	m.mu.Unlock()
-	for _, r := range rels {
-		_ = r.Close()
-	}
+	// Forward only the stored Chromium endpoint, never a client-supplied host,
+	// path, query, API credential or cookie.
+	proxy := httputil.ReverseProxy{Rewrite: func(p *httputil.ProxyRequest) {
+		out := p.Out
+		out.URL.Scheme = "http"
+		out.URL.Host = net.JoinHostPort("127.0.0.1", strconv.Itoa(current.Port))
+		out.Host = out.URL.Host
+		out.URL.Path = current.Path
+		out.URL.RawPath = ""
+		out.URL.RawQuery = ""
+		out.Header = http.Header{}
+		out.Header.Set("Connection", "Upgrade")
+		out.Header.Set("Upgrade", "websocket")
+		out.Header.Set("Sec-WebSocket-Key", r.Header.Get("Sec-WebSocket-Key"))
+		out.Header.Set("Sec-WebSocket-Version", "13")
+	}, ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+		http.Error(w, "CDP unavailable", http.StatusBadGateway)
+	}}
+	proxy.ServeHTTP(w, r)
 }

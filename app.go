@@ -106,7 +106,6 @@ type App struct {
 	lookupExit  exitLookup
 	lookupChain chainLookup
 	relays      *relayManager
-	cdpRelays   *cdpRelayManager
 	// openDialog picks a file or directory; tests replace it so no native
 	// dialog opens.
 	openDialog func(mygo.OpenDialogOptions) ([]string, error)
@@ -267,7 +266,6 @@ func NewApp() *App {
 		ysFactory:   func(apiKey string) *ys.Client { return ys.NewClient(apiKey) },
 		procs:       newProcManager(),
 		relays:      newRelayManager(),
-		cdpRelays:   newCDPRelayManager(),
 		startProc:   startOSProcess,
 		lookupExit:  lookupProxyExit,
 		lookupChain: lookupChainExit,
@@ -1784,9 +1782,6 @@ func (a *App) stopProcessTree(recordID int64) error {
 	}
 	err := p.Kill()
 	a.procs.remove(recordID, p)
-	if a.cdpRelays != nil {
-		a.cdpRelays.close(recordID)
-	}
 	return err
 }
 
@@ -2654,8 +2649,5 @@ func (a *App) stopAllProcesses() {
 	}
 	if a.relays != nil {
 		a.relays.closeAll()
-	}
-	if a.cdpRelays != nil {
-		a.cdpRelays.closeAll()
 	}
 }
