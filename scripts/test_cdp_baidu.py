@@ -9,9 +9,11 @@ Usage:
 import argparse
 import json
 import os
+import socket
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from playwright.sync_api import sync_playwright
@@ -48,8 +50,10 @@ class BuiltinAPI:
                 "Content-Type": "application/json",
             },
         )
+        # 内建 API 都是本机/局域网/远程主机直连，不走系统 HTTP 代理。
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with opener.open(req, timeout=timeout) as resp:
                 raw = resp.read()
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as e:
@@ -80,10 +84,25 @@ def pick_environment(envs, env_id):
     return envs[0]
 
 
+def check_tcp(ws_url):
+    parsed = urllib.parse.urlparse(ws_url)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or 80
+    try:
+        with socket.create_connection((host, port), timeout=5):
+            pass
+    except OSError as e:
+        raise SystemExit(
+            f"CDP 端口不可达 {host}:{port}: {e}\n"
+            "远程测试时需确认系统防火墙/云安全组放行该随机端口；"
+            "或者把脚本放到浏览器所在机器上本地运行。"
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description="通过内建 API + CDP 打开百度并截图")
     parser.add_argument("--api-url", help="覆盖内建 API 地址，例如 http://127.0.0.1:54033")
-    parser.add_argument("--api-key", help="覆盖 API Key")
+    parser.add_argument("--api-key", help="覆盖 API Key（也可用环境变量 FGB_API_KEY）")
     parser.add_argument("--env-id", type=int, help="指定环境 ID，默认第一个环境")
     parser.add_argument("--url", default="https://www.baidu.com", help="要打开的网址")
     parser.add_argument("--output", default="baidu.png", help="截图保存路径")
@@ -98,7 +117,7 @@ def main():
     if host in ("0.0.0.0", "::", "[::]"):
         host = "127.0.0.1"
     base_url = args.api_url or f"http://{host}:{port}"
-    api_key = args.api_key or cfg.get("apiKey")
+    api_key = args.api_key or os.environ.get("FGB_API_KEY") or cfg.get("apiKey")
     if not api_key:
         raise SystemExit("缺少 API Key")
 
@@ -123,7 +142,11 @@ def main():
         if not ws:
             raise SystemExit(f"open 响应没有 CDP 地址: {info}")
         print(f"浏览器已启动，CDP: {ws}")
+        check_tcp(ws)
 
+        # 连接远端/本机 CDP 时不要被本机 HTTP 代理劫持。
+        for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+            os.environ.pop(key, None)
         with sync_playwright() as p:
             browser = p.chromium.connect_over_cdp(ws, timeout=60000)
             context = browser.contexts[0] if browser.contexts else browser.new_context()
