@@ -1294,6 +1294,54 @@ func (msgs Messages) SettingsModeFixedNote() string {
 	return Catalog.Format(msgs.locale, "settingsModeFixedNote", nil)
 }
 
+// BuiltinHostLabel says "监听地址"
+// in the language the app shows.
+func BuiltinHostLabel() string {
+	return i18n.Say(func(l string) string { return In(l).BuiltinHostLabel() })
+}
+
+// BuiltinHostLabel says "监听地址"
+// in the language of msgs.
+func (msgs Messages) BuiltinHostLabel() string {
+	return Catalog.Format(msgs.locale, "builtinHostLabel", nil)
+}
+
+// BuiltinHostAria says "内建 API 监听地址"
+// in the language the app shows.
+func BuiltinHostAria() string {
+	return i18n.Say(func(l string) string { return In(l).BuiltinHostAria() })
+}
+
+// BuiltinHostAria says "内建 API 监听地址"
+// in the language of msgs.
+func (msgs Messages) BuiltinHostAria() string {
+	return Catalog.Format(msgs.locale, "builtinHostAria", nil)
+}
+
+// BuiltinRemoteEnable says "允许远程访问（非回环监听 + CDP 转发）"
+// in the language the app shows.
+func BuiltinRemoteEnable() string {
+	return i18n.Say(func(l string) string { return In(l).BuiltinRemoteEnable() })
+}
+
+// BuiltinRemoteEnable says "允许远程访问（非回环监听 + CDP 转发）"
+// in the language of msgs.
+func (msgs Messages) BuiltinRemoteEnable() string {
+	return Catalog.Format(msgs.locale, "builtinRemoteEnable", nil)
+}
+
+// BuiltinRemoteHint says "关闭时始终只监听 127.0.0.1 且不启动 CDP 转发；开启后才使用上方监听地址。局域网/CDP …"
+// in the language the app shows.
+func BuiltinRemoteHint() string {
+	return i18n.Say(func(l string) string { return In(l).BuiltinRemoteHint() })
+}
+
+// BuiltinRemoteHint says "关闭时始终只监听 127.0.0.1 且不启动 CDP 转发；开启后才使用上方监听地址。局域网/CDP …"
+// in the language of msgs.
+func (msgs Messages) BuiltinRemoteHint() string {
+	return Catalog.Format(msgs.locale, "builtinRemoteHint", nil)
+}
+
 // BuiltinPortLabel says "监听端口"
 // in the language the app shows.
 func BuiltinPortLabel() string {
@@ -1450,16 +1498,28 @@ func (msgs Messages) BuiltinEndpoints() string {
 	return Catalog.Format(msgs.locale, "builtinEndpoints", nil)
 }
 
-// BuiltinBindNote says "仅监听 127.0.0.1，不对公网开放；服务随桌面端运行，退出登录或关闭桌面端后停止。"
+// BuiltinBindNote says "默认仅监听 127.0.0.1；改为 0.0.0.0 或局域网 IP 后，API 与 CDP …"
 // in the language the app shows.
 func BuiltinBindNote() string {
 	return i18n.Say(func(l string) string { return In(l).BuiltinBindNote() })
 }
 
-// BuiltinBindNote says "仅监听 127.0.0.1，不对公网开放；服务随桌面端运行，退出登录或关闭桌面端后停止。"
+// BuiltinBindNote says "默认仅监听 127.0.0.1；改为 0.0.0.0 或局域网 IP 后，API 与 CDP …"
 // in the language of msgs.
 func (msgs Messages) BuiltinBindNote() string {
 	return Catalog.Format(msgs.locale, "builtinBindNote", nil)
+}
+
+// BuiltinErrHostInvalid says "监听地址格式错误（示例：127.0.0.1、0.0.0.0、192.168.1.10）"
+// in the language the app shows.
+func BuiltinErrHostInvalid() string {
+	return i18n.Say(func(l string) string { return In(l).BuiltinErrHostInvalid() })
+}
+
+// BuiltinErrHostInvalid says "监听地址格式错误（示例：127.0.0.1、0.0.0.0、192.168.1.10）"
+// in the language of msgs.
+func (msgs Messages) BuiltinErrHostInvalid() string {
+	return Catalog.Format(msgs.locale, "builtinErrHostInvalid", nil)
 }
 
 // BuiltinErrKeyRequired says "API Key 不能为空"
@@ -4760,6 +4820,18 @@ func RuntimeCDPTimeout() string {
 // in the language of msgs.
 func (msgs Messages) RuntimeCDPTimeout() string {
 	return Catalog.Format(msgs.locale, "runtimeCDPTimeout", nil)
+}
+
+// RuntimeCDPRelayFailed says "启动 CDP 转发失败：{error}"
+// in the language the app shows.
+func RuntimeCDPRelayFailed(error string) string {
+	return i18n.Say(func(l string) string { return In(l).RuntimeCDPRelayFailed(error) })
+}
+
+// RuntimeCDPRelayFailed says "启动 CDP 转发失败：{error}"
+// in the language of msgs.
+func (msgs Messages) RuntimeCDPRelayFailed(error string) string {
+	return Catalog.Format(msgs.locale, "runtimeCDPRelayFailed", map[string]any{"error": error})
 }
 
 // RuntimeMkdirFailed says "创建配置目录失败：{error}"
