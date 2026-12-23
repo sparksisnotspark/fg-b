@@ -212,7 +212,7 @@ go tool mygo dev     # 开发
 go tool mygo build   # 打包到 dist/<os>-<arch>/
 ```
 
-Windows 构建产物：`dist/windows-amd64/FG-B 指纹浏览器管理.exe` 与安装包 `fg-b-setup-0.1.0-amd64.exe`。
+Windows 构建产物：`dist/windows-amd64/FG-B 指纹浏览器管理.exe` 与安装包 `fg-b-setup-0.1.0-amd64.exe`；`mygo.json` 的 `resources` 会把 `YSbrowser/Chrome-bin` 一起打进安装包（安装后位于可执行文件旁的 `Chrome-bin/`），程序启动时若未配置 YSbrowser 路径会自动使用内置的 `Chrome-bin/YSbrowser.exe`。
 
 ### 3. 首次使用（命令行模式）
 

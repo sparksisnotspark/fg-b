@@ -4,6 +4,7 @@
   "identifier": "com.fgb.browser-manager",
   "version": "0.1.0",
   "icon": "resources/icon.png",
+  "resources": ["YSbrowser/Chrome-bin"],
   "i18n": {
     "dir": "locales",
     "source": "zh-Hans"

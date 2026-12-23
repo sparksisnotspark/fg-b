@@ -477,15 +477,18 @@ func (a *App) newYS(apiKey string) *ys.Client {
 
 func (a *App) applyUser(u apitypes.User) {
 	cp := u
+	if strings.TrimSpace(cp.YSPath) == "" {
+		cp.YSPath = bundledKernelPath()
+	}
 	a.user.Set(&cp)
-	a.snapshotUser(u)
+	a.snapshotUser(cp)
 	if u.YSMode == "api" {
 		a.modeIndex.Set(1)
 	} else {
 		a.modeIndex.Set(0)
 	}
-	a.ysKey.Set(u.YSApiKey)
-	a.ysPath.Set(u.YSPath)
+	a.ysKey.Set(cp.YSApiKey)
+	a.ysPath.Set(cp.YSPath)
 	a.profilesDir.Set(u.ProfilesDir)
 	a.applyLaunchConfig(u.LaunchConfig)
 }
