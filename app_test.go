@@ -1667,7 +1667,7 @@ func TestBuiltinAPIMode(t *testing.T) {
 	// The settings card shows the built-in API section and its controls.
 	a.tab.Set(2)
 	tt.Frame()
-	for _, want := range []string{"内建 API 模式", "启用内建 API 服务", "监听端口", "API Key", "随机生成", "保存 API 设置", "未开启"} {
+	for _, want := range []string{"内建 API 模式", "启用内建 API 服务", "允许远程访问", "监听地址", "监听端口", "API Key", "随机生成", "保存 API 设置", "未开启"} {
 		if !tt.HasText(want) {
 			t.Fatalf("built-in API settings card missing %q: %v", want, tt.Texts())
 		}

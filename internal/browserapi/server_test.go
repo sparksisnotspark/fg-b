@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -180,6 +181,9 @@ func TestEnvironmentAndBrowserEndpoints(t *testing.T) {
 	if len(ctrl.opened) != 1 || ctrl.opened[0].EnvironmentID != 3 {
 		t.Fatalf("opened requests = %+v", ctrl.opened)
 	}
+	if ctrl.opened[0].RequestHost == "" || !strings.HasPrefix(ctrl.opened[0].RequestHost, "127.0.0.1:") {
+		t.Fatalf("open RequestHost = %q", ctrl.opened[0].RequestHost)
+	}
 	ctrl.mu.Unlock()
 
 	// Body validation: unknown fields, empty selector, malformed JSON.
@@ -259,6 +263,22 @@ func TestEnvironmentAndBrowserEndpoints(t *testing.T) {
 		t.Fatalf("proxy requests = %+v", ctrl.proxyReqs)
 	}
 	ctrl.mu.Unlock()
+}
+
+func TestListenNonLoopback(t *testing.T) {
+	srv := New(&fakeController{}, "secret-key", "0.1.0")
+	if err := srv.Listen("0.0.0.0:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	_, port, err := net.SplitHostPort(srv.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, _, _ := doJSON(t, http.MethodGet, "http://127.0.0.1:"+port+"/healthz", "", nil, nil)
+	if status != http.StatusOK {
+		t.Fatalf("healthz on non-loopback listener = %d", status)
+	}
 }
 
 func TestListenRequiresKeyAndClose(t *testing.T) {

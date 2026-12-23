@@ -541,9 +541,11 @@ func (a *App) topBarView(c *ui.Context) {
 			})
 		})
 
-		ui.Button(locales.TopbarLogout()).Disabled(func() bool { return a.busy.Get() }).OnClick(func() {
-			a.logout(c)
-		}).Style(ghostBtnStyle)
+		ui.Show(func() bool { return !a.localMode }, func() {
+			ui.Button(locales.TopbarLogout()).Disabled(func() bool { return a.busy.Get() }).OnClick(func() {
+				a.logout(c)
+			}).Style(ghostBtnStyle)
+		})
 	})
 }
 
@@ -685,9 +687,11 @@ func (a *App) homeView(c *ui.Context) {
 						return ""
 					}).Style(mutedStyle)
 				})
-				ui.Button(locales.TopbarLogout()).Disabled(func() bool { return a.busy.Get() }).OnClick(func() {
-					a.logout(c)
-				}).Style(ghostBtnStyle)
+				ui.Show(func() bool { return !a.localMode }, func() {
+					ui.Button(locales.TopbarLogout()).Disabled(func() bool { return a.busy.Get() }).OnClick(func() {
+						a.logout(c)
+					}).Style(ghostBtnStyle)
+				})
 			})
 		})
 	})
@@ -1204,9 +1208,11 @@ func (a *App) settingsView(c *ui.Context) {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Text(locales.SettingsAccount()).Style(s.FontWeight(s.Semibold))
 					ui.Spacer()
-					ui.Button(locales.TopbarLogout()).Disabled(func() bool { return a.busy.Get() }).OnClick(func() {
-						a.logout(c)
-					}).Style(ghostBtnStyle)
+					ui.Show(func() bool { return !a.localMode }, func() {
+						ui.Button(locales.TopbarLogout()).Disabled(func() bool { return a.busy.Get() }).OnClick(func() {
+							a.logout(c)
+						}).Style(ghostBtnStyle)
+					})
 				})
 				ui.Text(func() string {
 					if u := a.user.Get(); u != nil {
@@ -1262,6 +1268,10 @@ func (a *App) builtinAPISettingsCard(c *ui.Context) {
 		ui.Text(locales.BuiltinDefaultNote()).Style(mutedStyle)
 		ui.Divider()
 		ui.Row().Style(s.Gap(12), s.Align(s.End), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(4), s.Width(160)).Children(func() {
+				ui.Text(locales.BuiltinHostLabel()).Style(labelStyle)
+				ui.TextInput(a.builtinAPIHost).Placeholder("127.0.0.1").Label(locales.BuiltinHostAria()).Style(s.Width(s.Fill))
+			})
 			ui.Column().Style(s.Gap(4), s.Width(130)).Children(func() {
 				ui.Text(locales.BuiltinPortLabel()).Style(labelStyle)
 				ui.TextInput(a.builtinAPIPort).Placeholder("54033").Label(locales.BuiltinPortAria()).Style(s.Width(s.Fill))
@@ -1277,6 +1287,10 @@ func (a *App) builtinAPISettingsCard(c *ui.Context) {
 				})
 			})
 		})
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			ui.Switch(a.builtinAPIRemote, locales.BuiltinRemoteEnable())
+		})
+		ui.Text(locales.BuiltinRemoteHint()).Style(mutedStyle)
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 			ui.Switch(a.builtinAPIEnabled, locales.BuiltinEnable())
 			ui.Spacer()

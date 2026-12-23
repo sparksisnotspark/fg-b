@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -147,17 +148,20 @@ type cliLaunchResult struct {
 // tracks the process, queries its exit IP and persists its state. It is shared
 // by the desktop UI and the built-in API server.
 func (a *App) launchCLIProcess(row envRow, exePath string, proxy *apitypes.Proxy) (cliLaunchResult, error) {
-	return a.launchCLIProcessWithOptions(row, exePath, proxy, false)
+	return a.launchCLIProcessWithOptions(row, exePath, proxy, false, "")
 }
 
 // launchCLIProcessDebug is launchCLIProcess with an ephemeral CDP debugging
 // port enabled, used by the built-in API so callers can drive the browser with
-// Playwright or any Chrome DevTools Protocol client.
-func (a *App) launchCLIProcessDebug(row envRow, exePath string, proxy *apitypes.Proxy) (cliLaunchResult, error) {
-	return a.launchCLIProcessWithOptions(row, exePath, proxy, true)
+// Playwright or any Chrome DevTools Protocol client. When the built-in API
+// listens on a non-loopback address, a per-environment TCP relay exposes the
+// loopback CDP port on that address and requestHost is used to pick the
+// advertised host.
+func (a *App) launchCLIProcessDebug(row envRow, exePath string, proxy *apitypes.Proxy, requestHost string) (cliLaunchResult, error) {
+	return a.launchCLIProcessWithOptions(row, exePath, proxy, true, requestHost)
 }
 
-func (a *App) launchCLIProcessWithOptions(row envRow, exePath string, proxy *apitypes.Proxy, debug bool) (cliLaunchResult, error) {
+func (a *App) launchCLIProcessWithOptions(row envRow, exePath string, proxy *apitypes.Proxy, debug bool, requestHost string) (cliLaunchResult, error) {
 	exePath = strings.TrimSpace(exePath)
 	if exePath == "" {
 		return cliLaunchResult{}, errors.New(locales.RuntimeNoExe())
@@ -223,8 +227,9 @@ func (a *App) launchCLIProcessWithOptions(row envRow, exePath string, proxy *api
 	api := a.api
 	go func() {
 		_ = p.Wait()
-		a.relays.close(row.RecordID)
 		a.procs.remove(row.RecordID, p)
+		a.cdpRelays.close(row.RecordID)
+		a.relays.close(row.RecordID)
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if api != nil {
@@ -240,8 +245,28 @@ func (a *App) launchCLIProcessWithOptions(row envRow, exePath string, proxy *api
 			_ = a.stopProcessTree(row.RecordID)
 			return cliLaunchResult{}, derr
 		}
+		if bindHost := normalizeBindHost(a.builtinAPI.BindHost()); !isLoopbackHost(bindHost) {
+			relay, rerr := startCDPRelay(bindHost, got.Port)
+			if rerr != nil {
+				_ = a.stopProcessTree(row.RecordID)
+				return cliLaunchResult{}, errors.New(locales.RuntimeCDPRelayFailed(rerr.Error()))
+			}
+			a.cdpRelays.set(row.RecordID, relay)
+			host := cdpExposedHost(bindHost, requestHost)
+			portStr := strconv.Itoa(relay.Port())
+			hostPort := net.JoinHostPort(host, portStr)
+			got = cdpInfo{
+				Port: relay.Port(),
+				WS:   fmt.Sprintf("ws://%s%s", hostPort, got.Path),
+				HTTP: hostPort,
+				Path: got.Path,
+			}
+		}
 		cdp = got
-		a.procs.setCDP(row.RecordID, cdp)
+		if !a.procs.setCDP(row.RecordID, cdp) {
+			a.cdpRelays.close(row.RecordID)
+			return cliLaunchResult{}, errors.New(locales.RuntimeCDPTimeout())
+		}
 	}
 	a.postUI(func() { a.setEnvStatusByRecord(row.RecordID, 1, "") })
 
@@ -289,6 +314,7 @@ func waitForDevToolsActivePort(profileDir string, timeout time.Duration) (cdpInf
 						Port: port,
 						WS:   fmt.Sprintf("ws://127.0.0.1:%d%s", port, wsPath),
 						HTTP: fmt.Sprintf("127.0.0.1:%d", port),
+						Path: wsPath,
 					}, nil
 				}
 			}

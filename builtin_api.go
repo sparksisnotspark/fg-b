@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -23,6 +23,7 @@ import (
 )
 
 const (
+	defaultBuiltinAPIHost = "127.0.0.1"
 	defaultBuiltinAPIPort = 54033
 	builtinAPIVersion     = "0.1.0"
 
@@ -32,21 +33,119 @@ const (
 )
 
 type builtinAPIConfig struct {
-	Enabled bool   `json:"enabled"`
-	Port    int    `json:"port"`
-	APIKey  string `json:"apiKey"`
+	Enabled     bool   `json:"enabled"`
+	AllowRemote bool   `json:"allowRemote,omitempty"`
+	Host        string `json:"host,omitempty"`
+	Port        int    `json:"port"`
+	APIKey      string `json:"apiKey"`
 }
 
 func defaultBuiltinAPIConfig() builtinAPIConfig {
-	return builtinAPIConfig{Port: defaultBuiltinAPIPort}
+	return builtinAPIConfig{Host: defaultBuiltinAPIHost, Port: defaultBuiltinAPIPort}
 }
 
 func normalizeBuiltinAPIConfig(cfg builtinAPIConfig) builtinAPIConfig {
+	cfg.Host = normalizeBindHost(cfg.Host)
+	if !validBindHost(cfg.Host) {
+		cfg.Host = defaultBuiltinAPIHost
+	}
 	if cfg.Port < 1 || cfg.Port > 65535 {
 		cfg.Port = defaultBuiltinAPIPort
 	}
 	cfg.APIKey = strings.TrimSpace(cfg.APIKey)
 	return cfg
+}
+
+// effectiveHost is the address the API actually listens on: non-loopback
+// binding and CDP relays are only used when remote access is explicitly on.
+func (c builtinAPIConfig) effectiveHost() string {
+	if !c.AllowRemote {
+		return defaultBuiltinAPIHost
+	}
+	host := normalizeBindHost(c.Host)
+	if !validBindHost(host) {
+		return defaultBuiltinAPIHost
+	}
+	return host
+}
+
+// normalizeBindHost trims a listen host and falls back to loopback when empty.
+func normalizeBindHost(host string) string {
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return defaultBuiltinAPIHost
+	}
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1]
+	}
+	return host
+}
+
+// validBindHost accepts IP literals and simple hostnames such as localhost.
+func validBindHost(host string) bool {
+	if host == "" || len(host) > 253 {
+		return false
+	}
+	if net.ParseIP(host) != nil {
+		return true
+	}
+	if strings.ContainsAny(host, " \t\r\n/\\:@[]") {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func isLoopbackHost(host string) bool {
+	host = strings.Trim(strings.TrimSpace(host), "[]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func isUnspecifiedHost(host string) bool {
+	ip := net.ParseIP(strings.Trim(strings.TrimSpace(host), "[]"))
+	return ip != nil && ip.IsUnspecified()
+}
+
+// hostOnly strips a trailing port from an HTTP Host header value.
+func hostOnly(hostport string) string {
+	hostport = strings.TrimSpace(hostport)
+	if hostport == "" {
+		return ""
+	}
+	if host, _, err := net.SplitHostPort(hostport); err == nil {
+		return strings.Trim(host, "[]")
+	}
+	return strings.Trim(strings.TrimPrefix(hostport, "["), "]")
+}
+
+// cdpExposedHost picks the host clients should use for a relayed CDP endpoint.
+// Prefer the address the client used to reach the API when the relay listens
+// on a wildcard address.
+func cdpExposedHost(bindHost, requestHost string) string {
+	bindHost = normalizeBindHost(bindHost)
+	if isLoopbackHost(bindHost) {
+		return defaultBuiltinAPIHost
+	}
+	if h := hostOnly(requestHost); h != "" && validBindHost(h) && !isUnspecifiedHost(h) {
+		return h
+	}
+	if !isUnspecifiedHost(bindHost) {
+		return bindHost
+	}
+	return defaultBuiltinAPIHost
 }
 
 // builtinAPIConfigPath keeps the local API settings beside the session file,
@@ -103,11 +202,12 @@ func newBuiltinAPIKey() string {
 	return "fgb_" + hex.EncodeToString(b[:])
 }
 
-// builtinAPIManager owns the running loopback API server.
+// builtinAPIManager owns the running built-in API server.
 type builtinAPIManager struct {
-	mu      sync.Mutex
-	srv     *browserapi.Server
-	baseURL string
+	mu       sync.Mutex
+	srv      *browserapi.Server
+	baseURL  string
+	bindHost string
 }
 
 func newBuiltinAPIManager() *builtinAPIManager { return &builtinAPIManager{} }
@@ -118,23 +218,35 @@ func (m *builtinAPIManager) Stop() {
 	srv := m.srv
 	m.srv = nil
 	m.baseURL = ""
+	m.bindHost = ""
 	m.mu.Unlock()
 	if srv != nil {
 		_ = srv.Close()
 	}
 }
 
-// BaseURL is the current loopback base URL, or "" when stopped.
+// BaseURL is the current base URL, or "" when stopped.
 func (m *builtinAPIManager) BaseURL() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.baseURL
 }
 
-// startBuiltinAPIServer starts (or restarts) the loopback API on 127.0.0.1.
+// BindHost is the listen host of the running API, or "" when stopped.
+func (m *builtinAPIManager) BindHost() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.bindHost
+}
+
+// startBuiltinAPIServer starts (or restarts) the built-in API on host.
 // port 0 picks a free port (used by tests). It updates the status signals and
 // must run on the UI goroutine.
-func (a *App) startBuiltinAPIServer(port int, key string) (string, error) {
+func (a *App) startBuiltinAPIServer(host string, port int, key string) (string, error) {
+	host = normalizeBindHost(host)
+	if !validBindHost(host) {
+		return "", errors.New(locales.BuiltinErrHostInvalid())
+	}
 	key = strings.TrimSpace(key)
 	if key == "" {
 		return "", errors.New(locales.BuiltinErrKeyRequired())
@@ -144,17 +256,26 @@ func (a *App) startBuiltinAPIServer(port int, key string) (string, error) {
 	}
 	a.builtinAPI.Stop()
 	srv := browserapi.New(&builtinAPIController{app: a}, key, builtinAPIVersion)
-	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	if err := srv.Listen(addr); err != nil {
 		a.builtinAPIRunning.Set(false)
 		a.builtinAPIState.Set(builtinAPIStateFailed)
 		a.builtinAPIBase.Set("")
 		return "", err
 	}
-	base := srv.BaseURL()
+	displayHost := host
+	if isUnspecifiedHost(host) {
+		displayHost = defaultBuiltinAPIHost
+	}
+	_, actualPort, perr := net.SplitHostPort(srv.Addr())
+	if perr != nil {
+		actualPort = strconv.Itoa(port)
+	}
+	base := "http://" + net.JoinHostPort(displayHost, actualPort)
 	a.builtinAPI.mu.Lock()
 	a.builtinAPI.srv = srv
 	a.builtinAPI.baseURL = base
+	a.builtinAPI.bindHost = host
 	a.builtinAPI.mu.Unlock()
 	a.builtinAPIRunning.Set(true)
 	a.builtinAPIState.Set(builtinAPIStateRunning)
@@ -176,6 +297,8 @@ func (a *App) stopBuiltinAPIServer() {
 func (a *App) resetBuiltinAPIState() {
 	a.builtinAPIRunning.Set(false)
 	a.builtinAPIEnabled.Set(false)
+	a.builtinAPIRemote.Set(false)
+	a.builtinAPIHost.Set(defaultBuiltinAPIHost)
 	a.builtinAPIPort.Set(strconv.Itoa(defaultBuiltinAPIPort))
 	a.builtinAPIKey.Set("")
 	a.builtinAPIState.Set(builtinAPIStateStopped)
@@ -196,12 +319,14 @@ func (a *App) loadBuiltinAPI() {
 		if a.builtinAPIDefaultPort > 0 {
 			port = a.builtinAPIDefaultPort
 		}
-		cfg = builtinAPIConfig{Enabled: true, Port: port, APIKey: newBuiltinAPIKey()}
+		cfg = builtinAPIConfig{Enabled: true, Host: defaultBuiltinAPIHost, Port: port, APIKey: newBuiltinAPIKey()}
 		saveErr = saveBuiltinAPIConfig(cfg)
 		err = nil
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		a.builtinAPIEnabled.Set(false)
+		a.builtinAPIRemote.Set(false)
+		a.builtinAPIHost.Set(defaultBuiltinAPIHost)
 		a.builtinAPIPort.Set(strconv.Itoa(defaultBuiltinAPIPort))
 		a.builtinAPIKey.Set("")
 		a.builtinAPIRunning.Set(false)
@@ -212,6 +337,8 @@ func (a *App) loadBuiltinAPI() {
 	}
 	cfg = normalizeBuiltinAPIConfig(cfg)
 	a.builtinAPIEnabled.Set(cfg.Enabled)
+	a.builtinAPIRemote.Set(cfg.AllowRemote)
+	a.builtinAPIHost.Set(cfg.Host)
 	a.builtinAPIPort.Set(strconv.Itoa(cfg.Port))
 	a.builtinAPIKey.Set(cfg.APIKey)
 	a.builtinAPIRunning.Set(false)
@@ -227,7 +354,7 @@ func (a *App) loadBuiltinAPI() {
 		a.builtinAPIError.Set(locales.BuiltinErrKeyMissing())
 		return
 	}
-	if _, err := a.startBuiltinAPIServer(cfg.Port, cfg.APIKey); err != nil {
+	if _, err := a.startBuiltinAPIServer(cfg.effectiveHost(), cfg.Port, cfg.APIKey); err != nil {
 		a.builtinAPIError.Set(locales.BuiltinErrStart(err.Error()))
 	} else if saveErr != nil {
 		a.builtinAPIError.Set(locales.BuiltinErrSaveConfig(saveErr.Error()))
@@ -238,6 +365,12 @@ func (a *App) loadBuiltinAPI() {
 // built-in API card, then starts or stops the service accordingly.
 func (a *App) saveBuiltinAPISettings(c *ui.Context) {
 	enabled := a.builtinAPIEnabled.Peek()
+	allowRemote := a.builtinAPIRemote.Peek()
+	host := normalizeBindHost(a.builtinAPIHost.Peek())
+	if !validBindHost(host) {
+		a.builtinAPIError.Set(locales.BuiltinErrHostInvalid())
+		return
+	}
 	port, err := strconv.Atoi(strings.TrimSpace(a.builtinAPIPort.Peek()))
 	if err != nil || port < 1 || port > 65535 {
 		a.builtinAPIError.Set(locales.BuiltinErrPortRange())
@@ -253,10 +386,11 @@ func (a *App) saveBuiltinAPISettings(c *ui.Context) {
 		return
 	}
 	a.builtinAPIError.Set("")
+	a.builtinAPIHost.Set(host)
 	a.builtinAPIPort.Set(strconv.Itoa(port))
 	a.builtinAPIKey.Set(key)
 	a.stopBuiltinAPIServer()
-	cfg := builtinAPIConfig{Enabled: enabled, Port: port, APIKey: key}
+	cfg := builtinAPIConfig{Enabled: enabled, AllowRemote: allowRemote, Host: host, Port: port, APIKey: key}
 	if err := saveBuiltinAPIConfig(cfg); err != nil {
 		a.builtinAPIRunning.Set(false)
 		a.builtinAPIState.Set(builtinAPIStateStopped)
@@ -268,7 +402,7 @@ func (a *App) saveBuiltinAPISettings(c *ui.Context) {
 		c.Toast(locales.BuiltinStoppedToast())
 		return
 	}
-	base, err := a.startBuiltinAPIServer(port, key)
+	base, err := a.startBuiltinAPIServer(cfg.effectiveHost(), port, key)
 	if err != nil {
 		a.builtinAPIError.Set(locales.BuiltinErrStart(err.Error()))
 		c.Toast(locales.BuiltinStartFailedToast(err.Error()))
@@ -374,7 +508,7 @@ func (c *builtinAPIController) OpenBrowser(ctx context.Context, req browserapi.O
 	if err != nil {
 		return browserapi.OpenResult{}, err
 	}
-	info, err := c.app.launchCLIProcessDebug(row, exePath, proxy)
+	info, err := c.app.launchCLIProcessDebug(row, exePath, proxy, req.RequestHost)
 	if err != nil {
 		return browserapi.OpenResult{}, builtinAPIError(err)
 	}

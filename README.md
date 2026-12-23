@@ -77,11 +77,12 @@ Chromium 的 WebRTC 会用独立 UDP 套接字直连 STUN 服务器，默认不�
 本项目自己的本机 HTTP API 与命令行模式**同时运行**，不需要任何模式切换；设置页仅显示当前固定为命令行模式，并单独提供内建 API 配置卡片：
 
 - **默认开启**：首次登录时若没有 `builtin-api.json`，会自动生成 API Key、保存配置并启动服务（`127.0.0.1:54033`）；登录后自动随桌面端启动，主界面顶部同时显示「命令行模式」和「内建 API」徽章；用户显式关闭后不再自动开启
-- 默认监听 `127.0.0.1:54033`（与商业版 Local API 的 `54032` 区分），可在「系统设置 → 内建 API 模式」卡片修改端口/Key 或关闭，仅监听回环地址
+- 默认监听 `127.0.0.1:54033`（与商业版 Local API 的 `54032` 区分），可在「系统设置 → 内建 API 模式」卡片修改监听地址/端口/Key 或关闭；新增「允许远程访问（非回环监听 + CDP 转发）」开关，**默认关闭**：关闭时始终只监听 `127.0.0.1` 且不启动 CDP 转发（上方监听地址会保存但不生效）；开启后才按监听地址绑定（如局域网 IP 或 `0.0.0.0`）并启用 CDP relay
 - API Key 可在界面填写或点击「随机生成」自动生成；所有 `/api/*` 接口需带请求头 `X-API-Key: <key>`（也支持 `Authorization: Bearer <key>`）
 - 配置保存在用户配置目录 `fg-b/builtin-api.json`（与 `session.json` 同目录），启用状态下每次登录桌面端自动启动；退出登录或关闭桌面端后服务停止
 - 服务与桌面端命令行模式共用同一套启动/关闭核心（`launchCLIProcess` / `closeCLIProcess`）：按环境参数拼装 `--user-data-dir`、`--fpseed`、`--timezone`、`--lang`、`--accept-lang`、`--proxy-server`、`--proxy-auth` 等参数拉起魔改版 YSbrowser，跟踪进程、经代理查询出口 IP 并同步服务端状态
 - **通过 API 打开浏览器时自动启用 CDP**：附加 `--remote-debugging-port=0`（随机回环端口，仅 `127.0.0.1`），等待并读取 profile 中的 `DevToolsActivePort`，在打开结果中返回 `ws` / `http` / `cdpUrl` / `debugPort`，可直接用 Playwright `connectOverCDP` 等 CDP 客户端接管；桌面端手动「启动」不开启远程调试端口
+- **CDP 远程访问走内建 TCP 转发**：需同时「允许远程访问」并把监听地址设为非回环（如 `0.0.0.0` 或局域网 IP）；每次通过 API 启动浏览器都会额外启动一个 Go TCP 转发器监听该地址的随机端口，把连接转发到浏览器真正的 `127.0.0.1:<debugPort>`；`open` 返回的 `ws` / `http` / `cdpUrl` / `debugPort` 指向转发器，主机取客户端访问 API 时的 `Host`（自动得到可达 IP）。魔改内核不支持 `--remote-debugging-address`，因此无需也无法通过启动参数直接暴露 CDP；关闭浏览器时转发器自动关闭。暴露 CDP 到网络前请自行用防火墙/VPN 限制访问，CDP 本身无鉴权
 - 只列出并可启动 `mode=cli` 的命令行模式环境；需要先在桌面端保存 YSbrowser 可执行文件路径
 
 接口（`/healthz` 无需鉴权，其余需要 API Key）：
@@ -105,6 +106,8 @@ curl -X POST -H "X-API-Key: <你的 API Key>" http://127.0.0.1:54033/api/browser
 ```
 
 错误响应为 `{"error":"..."}` 并带对应 HTTP 状态码（`400` 参数/配置错误、`401` Key 无效、`404` 环境不存在、`409` 已运行/未运行、`502` 代理测试失败）。
+
+> 安全提示：内建 API 默认只监听 `127.0.0.1`。改为 `0.0.0.0` 或局域网 IP 后，API（HTTP 明文 + API Key）和 CDP 转发端口都会暴露到网络；CDP 端口没有鉴权，能连上即可完全控制浏览器。仅在可信内网使用，并配合系统防火墙或 VPN。
 
 ### 用 Playwright / CDP 操控 API 打开的浏览器
 

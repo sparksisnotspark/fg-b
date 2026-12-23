@@ -53,6 +53,10 @@ type Environment struct {
 type OpenRequest struct {
 	EnvironmentID int64 `json:"environmentId,omitempty"`
 	BrowserID     int64 `json:"browserId,omitempty"`
+	// RequestHost is the HTTP Host header of /api/browser/open, populated by
+	// the server (never decoded from JSON). Controllers use it to build a
+	// reachable CDP relay address when the API binds a non-loopback host.
+	RequestHost string `json:"-"`
 }
 
 // CDPInfo is the Chrome DevTools Protocol endpoint of a browser started via
@@ -288,6 +292,7 @@ func (s *Server) handleOpen(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	req.RequestHost = r.Host
 	res, err := s.ctrl.OpenBrowser(r.Context(), req)
 	if err != nil {
 		writeControllerError(w, err)

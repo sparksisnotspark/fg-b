@@ -75,6 +75,7 @@ type cdpInfo struct {
 	Port int
 	WS   string
 	HTTP string
+	Path string
 }
 
 // procManager tracks CLI-mode browser processes by environment record ID.
@@ -140,13 +141,17 @@ func (m *procManager) remove(id int64, p browserProcess) {
 	}
 }
 
-// setCDP records the DevTools endpoint for a running process.
-func (m *procManager) setCDP(id int64, info cdpInfo) {
+// setCDP records the DevTools endpoint for a running process. It reports
+// whether the process is still tracked, so a relay started concurrently can be
+// cleaned up if the process already exited.
+func (m *procManager) setCDP(id int64, info cdpInfo) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.procs[id]; ok {
-		m.cdp[id] = info
+	if _, ok := m.procs[id]; !ok {
+		return false
 	}
+	m.cdp[id] = info
+	return true
 }
 
 // getCDP returns the DevTools endpoint of a running API-opened process.

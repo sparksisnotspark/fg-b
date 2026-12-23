@@ -106,6 +106,7 @@ type App struct {
 	lookupExit  exitLookup
 	lookupChain chainLookup
 	relays      *relayManager
+	cdpRelays   *cdpRelayManager
 	// openDialog picks a file or directory; tests replace it so no native
 	// dialog opens.
 	openDialog func(mygo.OpenDialogOptions) ([]string, error)
@@ -120,6 +121,10 @@ type App struct {
 	snapExePath     string
 	snapProfilesDir string
 	snapLaunch      apitypes.LaunchConfig
+
+	// localMode is set on the no-login branch: the app talks to its embedded
+	// local API and hides the logout controls.
+	localMode bool
 
 	// session/auth
 	loggedIn   *ui.Signal[bool]
@@ -231,8 +236,11 @@ type App struct {
 	ysPath        *ui.Signal[string]
 	settingsError *ui.Signal[string]
 
-	// built-in API mode: a loopback HTTP service authenticated with an API key
+	// built-in API mode: an HTTP service authenticated with an API key. It
+	// listens on loopback by default and can bind a non-loopback host.
 	builtinAPIEnabled *ui.Signal[bool]
+	builtinAPIRemote  *ui.Signal[bool]
+	builtinAPIHost    *ui.Signal[string]
 	builtinAPIPort    *ui.Signal[string]
 	builtinAPIKey     *ui.Signal[string]
 	builtinAPIRunning *ui.Signal[bool]
@@ -259,6 +267,7 @@ func NewApp() *App {
 		ysFactory:   func(apiKey string) *ys.Client { return ys.NewClient(apiKey) },
 		procs:       newProcManager(),
 		relays:      newRelayManager(),
+		cdpRelays:   newCDPRelayManager(),
 		startProc:   startOSProcess,
 		lookupExit:  lookupProxyExit,
 		lookupChain: lookupChainExit,
@@ -352,6 +361,8 @@ func NewApp() *App {
 		settingsError: ui.NewSignal(""),
 
 		builtinAPIEnabled: ui.NewSignal(false),
+		builtinAPIRemote:  ui.NewSignal(false),
+		builtinAPIHost:    ui.NewSignal(defaultBuiltinAPIHost),
 		builtinAPIPort:    ui.NewSignal(strconv.Itoa(defaultBuiltinAPIPort)),
 		builtinAPIKey:     ui.NewSignal(""),
 		builtinAPIRunning: ui.NewSignal(false),
@@ -678,6 +689,10 @@ func (a *App) restore(c *ui.Context) {
 }
 
 func (a *App) restoreNow(c *ui.Context) {
+	if a.localMode {
+		a.refreshData(c)
+		return
+	}
 	sf, err := loadSession()
 	if err != nil || strings.TrimSpace(sf.Token) == "" {
 		return
@@ -1766,6 +1781,9 @@ func (a *App) stopProcessTree(recordID int64) error {
 	}
 	err := p.Kill()
 	a.procs.remove(recordID, p)
+	if a.cdpRelays != nil {
+		a.cdpRelays.close(recordID)
+	}
 	return err
 }
 
@@ -2633,5 +2651,8 @@ func (a *App) stopAllProcesses() {
 	}
 	if a.relays != nil {
 		a.relays.closeAll()
+	}
+	if a.cdpRelays != nil {
+		a.cdpRelays.closeAll()
 	}
 }
