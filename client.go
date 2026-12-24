@@ -159,6 +159,30 @@ func (c *client) DeleteGroup(ctx context.Context, id int64) error {
 	return c.do(ctx, http.MethodDelete, fmt.Sprintf("/api/groups/%d", id), nil, nil)
 }
 
+func (c *client) ListAccounts(ctx context.Context) ([]apitypes.Account, error) {
+	var out apitypes.AccountList
+	if err := c.do(ctx, http.MethodGet, "/api/accounts", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Accounts, nil
+}
+
+func (c *client) CreateAccount(ctx context.Context, a apitypes.Account) (apitypes.Account, error) {
+	var out apitypes.Account
+	err := c.do(ctx, http.MethodPost, "/api/accounts", a, &out)
+	return out, err
+}
+
+func (c *client) UpdateAccount(ctx context.Context, id int64, a apitypes.Account) (apitypes.Account, error) {
+	var out apitypes.Account
+	err := c.do(ctx, http.MethodPut, fmt.Sprintf("/api/accounts/%d", id), a, &out)
+	return out, err
+}
+
+func (c *client) DeleteAccount(ctx context.Context, id int64) error {
+	return c.do(ctx, http.MethodDelete, fmt.Sprintf("/api/accounts/%d", id), nil, nil)
+}
+
 func (c *client) ListProxies(ctx context.Context) ([]apitypes.Proxy, error) {
 	var out apitypes.ProxyList
 	if err := c.do(ctx, http.MethodGet, "/api/proxies", nil, &out); err != nil {

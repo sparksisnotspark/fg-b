@@ -30,7 +30,7 @@ internal/ys/                                              Local API 模式客户
 internal/browserapi/                                      内建 API 模式的本机 HTTP 服务（鉴权、环境列表、启停、代理测试）
 ```
 
-- 桌面端：MyGo native UI，界面/交互全 Go 代码；主界面为比特浏览器风格左右布局（左侧导航：首页 / 浏览器窗口 / 分组管理 / 代理IP / 系统设置，右侧白色内容面板 + 顶部状态栏）；分组页对齐比特浏览器（窗口分组、分组名称/排序/分组窗口数/归属/创建时间/操作，添加、编辑、复制、删除、搜索）；支持环境列表搜索与状态筛选、代理列表搜索。会话 Token 存在用户配置目录 `fg-b/session.json`；设置（模式、执行文件路径、profiles 根目录、可选 API Key）随租户保存在服务端。
+- 桌面端：MyGo native UI，界面/交互全 Go 代码；主界面为比特浏览器风格左右布局（左侧导航：首页 / 浏览器窗口 / 分组管理 / 账号管理 / 代理IP / 系统设置，右侧白色内容面板 + 顶部状态栏）；分组页对齐比特浏览器（窗口分组、分组名称/排序/分组窗口数/归属/创建时间/操作，添加、编辑、复制、删除、搜索）；账号管理页用于记录平台账号（账号类型、用户名、密码、邮箱、手机号、平台UID、主页URL、2FA密钥、恢复邮箱、备注），支持搜索、编辑、删除，并按租户隔离；支持环境列表搜索与状态筛选、代理列表搜索。会话 Token 存在用户配置目录 `fg-b/session.json`；设置（模式、执行文件路径、profiles 根目录、可选 API Key）随租户保存在服务端。
 - 服务端：`net/http` + SQLite（`modernc.org/sqlite`，纯 Go）；bcrypt 密码哈希；随机会话 Token 只存 SHA-256，30 天过期；代理与环境记录按 `user_id` 隔离。
 - 数据库迁移：启动时自动补齐新增列，旧 `fgb.db` 可直接升级（旧环境记录标记为 `api` 模式）。
 
@@ -64,6 +64,8 @@ Chromium 的 WebRTC 会用独立 UDP 套接字直连 STUN 服务器，默认不�
 
 - 不调用 Local API、不使用 API Key、不需要 `--api-key`。
 - 「分组管理」页支持添加分组（分组名称、排序、归属用户说明）、编辑（名称/排序）、复制（自动生成唯一副本名称）、删除（有窗口时提示窗口将变为未分组）与搜索；添加/编辑分组弹窗按比特浏览器布局。
+- 「账号管理」页记录各平台账号：账号类型（Twitter、Facebook、Instagram、TikTok 等）、用户名、密码、邮箱、手机号、平台UID、主页URL、2FA密钥、恢复邮箱与备注；支持搜索、编辑与删除，数据存于 `accounts` 表并按 `user_id` 隔离。
+- 命令行模式的创建/编辑窗口弹窗提供「绑定账号」多选下拉框，可同时勾选当前租户的多个平台账号；绑定关系保存在 `environment_accounts` 关联表（接口字段 `accountIds`），并在环境列表的名称下方显示（如「账号：Twitter · alice_tw, Facebook · bob_fb」）；账号改名后显示同步更新，删除账号时自动解除该账号的绑定。点击窗口名称或「账号：...」账号行会打开只读的「窗口详情」弹窗：展示完整浏览器窗口信息（分组、状态、代理、Profile ID/目录、内核与系统版本、fpseed、时区、语言、标签页、附加参数、最近出口 IP），并附带每个绑定账号的完整信息（含密码与 2FA 密钥）。
 - 「代理」页支持新增、**编辑**、删除与测试；「测试」在命令行模式下由 Go 直接经代理请求 `ip-api.com` 获取出口 IP（支持 http/socks5 与用户名密码认证），不依赖 YSBrowser 启动。
 - 环境列表展示所属分组，提供「编辑」：可修改名称、分组、代理绑定、`fpseed`、时区、语言、标签页与附加参数，保持 `profileDir` 与运行状态不变；运行中的环境需先关闭再编辑。
 - 环境列表支持多选操作：每行复选框、表头首列与行复选框对齐的「全选」复选框（仅勾选当前搜索/状态/分组筛选下可见的环境，部分选中显示半选）、「取消选择」，选中后出现批量工具栏，可「批量启动」未运行的环境、「批量关闭」运行中的环境或「批量删除」选中的环境，并汇总成功/失败数量；批量启停与单行操作共用同一套启动/关闭核心；批量删除会先弹出确认框，确认后先关闭运行中的选中环境，再删除服务端记录并清理各自本地 profile 目录，完成后清空对应勾选。
@@ -246,13 +248,15 @@ Windows 构建产物：`dist/windows-amd64/FG-B 指纹浏览器管理.exe` 与�
 | PUT | `/api/me/settings` | 保存接入模式（`cli`/`api`）、执行文件路径、profiles 目录、可选 API Key |
 | GET/POST | `/api/groups` | 分组列表（按排序升序，含分组窗口数）/ 新增 |
 | PUT/DELETE | `/api/groups/{id}` | 更新分组（同步环境分组名）/ 删除（其下环境变为未分组） |
+| GET/POST | `/api/accounts` | 账号列表 / 新增（平台账号记录，租户隔离） |
+| PUT/DELETE | `/api/accounts/{id}` | 更新 / 删除账号 |
 | GET/POST | `/api/proxies` | 代理列表 / 新增 |
 | PUT/DELETE | `/api/proxies/{id}` | 更新 / 删除（删除时解绑环境） |
 | GET/POST | `/api/environments` | 租户环境列表 / 新增或按 `(user_id, browserId)` upsert；`mode` 为 `cli` 或 `api` |
 | PUT/DELETE | `/api/environments/{id}` | 更新运行状态与出口 IP / 删除记录 |
 | PUT | `/api/environments/{id}/config` | 编辑 CLI 模式环境的名称、分组、代理、`fpseed`、时区/语言、标签页与附加参数（不改 `profileDir`） |
 
-环境 JSON 关键字段：`mode`、`browserId`、`profileId`、`profileName`、`group*`、`proxyId`、`tabs`、`status`、`lastIp`、`profileDir`、`fpseed`、`timezone`、`lang`、`acceptLang`、`extraArgs`。
+环境 JSON 关键字段：`mode`、`browserId`、`profileId`、`profileName`、`group*`、`proxyId`、`accountIds`、`tabs`、`status`、`lastIp`、`profileDir`、`fpseed`、`timezone`、`lang`、`acceptLang`、`extraArgs`。
 
 命令行模式的启动/停止/出口 IP 查询/目录清理都在桌面端完成；服务端只做租户级配置与记录持久化。Local API 模式的浏览器操作由桌面端调用本机 YSBrowser Local API 完成。
 

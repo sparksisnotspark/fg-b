@@ -59,32 +59,50 @@ type Group struct {
 	UpdatedAt   string `json:"updatedAt"`
 }
 
+type Account struct {
+	ID            int64  `json:"id"`
+	UserID        int64  `json:"-"`
+	AccountType   string `json:"accountType"`
+	Username      string `json:"username"`
+	Password      string `json:"password"`
+	Email         string `json:"email"`
+	Phone         string `json:"phone"`
+	PlatformUID   string `json:"platformUid"`
+	HomepageURL   string `json:"homepageUrl"`
+	TwoFASecret   string `json:"twoFaSecret"`
+	RecoveryEmail string `json:"recoveryEmail"`
+	Remark        string `json:"remark"`
+	CreatedAt     string `json:"createdAt"`
+	UpdatedAt     string `json:"updatedAt"`
+}
+
 type Environment struct {
-	ID              int64  `json:"id"`
-	UserID          int64  `json:"-"`
-	Mode            string `json:"mode"`
-	BrowserID       int64  `json:"browserId"`
-	ProfileID       string `json:"profileId"`
-	ProfileName     string `json:"profileName"`
-	GroupID         int64  `json:"groupId"`
-	GroupName       string `json:"groupName"`
-	ProxyID         *int64 `json:"proxyId"`
-	ProxyName       string `json:"proxyName"`
-	BrowserVersion  string `json:"browserVersion"`
-	PlatformVersion string `json:"platformVersion"`
-	OSName          int    `json:"osName"`
-	OSVersion       int    `json:"osVersion"`
-	Tabs            string `json:"tabs"`
-	Status          int    `json:"status"`
-	LastIP          string `json:"lastIp"`
-	ProfileDir      string `json:"profileDir"`
-	FPSeed          string `json:"fpseed"`
-	Timezone        string `json:"timezone"`
-	Lang            string `json:"lang"`
-	AcceptLang      string `json:"acceptLang"`
-	ExtraArgs       string `json:"extraArgs"`
-	CreatedAt       string `json:"createdAt"`
-	UpdatedAt       string `json:"updatedAt"`
+	ID              int64   `json:"id"`
+	UserID          int64   `json:"-"`
+	Mode            string  `json:"mode"`
+	BrowserID       int64   `json:"browserId"`
+	ProfileID       string  `json:"profileId"`
+	ProfileName     string  `json:"profileName"`
+	GroupID         int64   `json:"groupId"`
+	GroupName       string  `json:"groupName"`
+	ProxyID         *int64  `json:"proxyId"`
+	ProxyName       string  `json:"proxyName"`
+	AccountIDs      []int64 `json:"accountIds"`
+	BrowserVersion  string  `json:"browserVersion"`
+	PlatformVersion string  `json:"platformVersion"`
+	OSName          int     `json:"osName"`
+	OSVersion       int     `json:"osVersion"`
+	Tabs            string  `json:"tabs"`
+	Status          int     `json:"status"`
+	LastIP          string  `json:"lastIp"`
+	ProfileDir      string  `json:"profileDir"`
+	FPSeed          string  `json:"fpseed"`
+	Timezone        string  `json:"timezone"`
+	Lang            string  `json:"lang"`
+	AcceptLang      string  `json:"acceptLang"`
+	ExtraArgs       string  `json:"extraArgs"`
+	CreatedAt       string  `json:"createdAt"`
+	UpdatedAt       string  `json:"updatedAt"`
 }
 
 type Store struct {
@@ -136,6 +154,23 @@ CREATE TABLE IF NOT EXISTS groups (
 	updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_groups_user ON groups(user_id);
+CREATE TABLE IF NOT EXISTS accounts (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	account_type TEXT NOT NULL,
+	username TEXT NOT NULL DEFAULT '',
+	password TEXT NOT NULL DEFAULT '',
+	email TEXT NOT NULL DEFAULT '',
+	phone TEXT NOT NULL DEFAULT '',
+	platform_uid TEXT NOT NULL DEFAULT '',
+	homepage_url TEXT NOT NULL DEFAULT '',
+	two_fa_secret TEXT NOT NULL DEFAULT '',
+	recovery_email TEXT NOT NULL DEFAULT '',
+	remark TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_accounts_user ON accounts(user_id);
 CREATE TABLE IF NOT EXISTS environments (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -164,6 +199,14 @@ CREATE TABLE IF NOT EXISTS environments (
 	UNIQUE(user_id, browser_id)
 );
 CREATE INDEX IF NOT EXISTS idx_envs_user ON environments(user_id);
+CREATE TABLE IF NOT EXISTS environment_accounts (
+	environment_id INTEGER NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+	account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	PRIMARY KEY (environment_id, account_id)
+);
+CREATE INDEX IF NOT EXISTS idx_env_accounts_user ON environment_accounts(user_id);
+CREATE INDEX IF NOT EXISTS idx_env_accounts_account ON environment_accounts(account_id);
 `
 
 // Open opens (creating if needed) the SQLite database at path. Use ":memory:"
@@ -189,7 +232,51 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate columns: %w", err)
 	}
+	if err := migrateLegacyAccountBindings(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate account bindings: %w", err)
+	}
 	return &Store{db: db}, nil
+}
+
+// migrateLegacyAccountBindings moves the short-lived single account_id
+// column into environment_accounts once, then clears it so a later unbind
+// cannot be resurrected on the next startup.
+func migrateLegacyAccountBindings(db *sql.DB) error {
+	rows, err := db.Query(`PRAGMA table_info(environments)`)
+	if err != nil {
+		return err
+	}
+	has := false
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notNull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "account_id" {
+			has = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if !has {
+		return nil
+	}
+	if _, err := db.Exec(`INSERT OR IGNORE INTO environment_accounts(environment_id, account_id, user_id)
+		SELECT e.id, e.account_id, e.user_id FROM environments e
+		JOIN accounts a ON a.id = e.account_id AND a.user_id = e.user_id
+		WHERE e.account_id <> 0`); err != nil {
+		return err
+	}
+	_, err = db.Exec(`UPDATE environments SET account_id = 0 WHERE account_id <> 0`)
+	return err
 }
 
 // ensureColumns adds columns introduced after the first schema version so
@@ -395,6 +482,15 @@ func (s *Store) ProxyExists(userID, id int64) (bool, error) {
 	return err == nil, err
 }
 
+func (s *Store) AccountExists(userID, id int64) (bool, error) {
+	var one int
+	err := s.db.QueryRow(`SELECT 1 FROM accounts WHERE id = ? AND user_id = ?`, id, userID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (s *Store) DeleteProxy(userID, id int64) error {
 	res, err := s.db.Exec(`DELETE FROM proxies WHERE id = ? AND user_id = ?`, id, userID)
 	if err != nil {
@@ -490,6 +586,93 @@ func (s *Store) UpdateGroup(userID, id int64, g Group) (Group, error) {
 	return s.GroupByID(userID, id)
 }
 
+// --- accounts ---
+
+const accountCols = `id, account_type, username, password, email, phone, platform_uid,
+	homepage_url, two_fa_secret, recovery_email, remark, created_at, updated_at`
+
+func scanAccount(row interface{ Scan(...any) error }, userID int64) (Account, error) {
+	var a Account
+	err := row.Scan(&a.ID, &a.AccountType, &a.Username, &a.Password, &a.Email, &a.Phone,
+		&a.PlatformUID, &a.HomepageURL, &a.TwoFASecret, &a.RecoveryEmail, &a.Remark, &a.CreatedAt, &a.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Account{}, ErrNotFound
+	}
+	if err != nil {
+		return Account{}, err
+	}
+	a.UserID = userID
+	return a, nil
+}
+
+func (s *Store) ListAccounts(userID int64) ([]Account, error) {
+	rows, err := s.db.Query(`SELECT `+accountCols+` FROM accounts WHERE user_id = ? ORDER BY id DESC`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Account{}
+	for rows.Next() {
+		a, err := scanAccount(rows, userID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) AccountByID(userID, id int64) (Account, error) {
+	return scanAccount(s.db.QueryRow(`SELECT `+accountCols+` FROM accounts WHERE id = ? AND user_id = ?`, id, userID), userID)
+}
+
+func (s *Store) CreateAccount(userID int64, a Account) (Account, error) {
+	ts := now()
+	res, err := s.db.Exec(`INSERT INTO accounts(user_id, account_type, username, password, email, phone,
+		platform_uid, homepage_url, two_fa_secret, recovery_email, remark, created_at, updated_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		userID, a.AccountType, a.Username, a.Password, a.Email, a.Phone,
+		a.PlatformUID, a.HomepageURL, a.TwoFASecret, a.RecoveryEmail, a.Remark, ts, ts)
+	if err != nil {
+		return Account{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Account{}, err
+	}
+	return s.AccountByID(userID, id)
+}
+
+func (s *Store) UpdateAccount(userID, id int64, a Account) (Account, error) {
+	ts := now()
+	res, err := s.db.Exec(`UPDATE accounts SET account_type = ?, username = ?, password = ?, email = ?, phone = ?,
+		platform_uid = ?, homepage_url = ?, two_fa_secret = ?, recovery_email = ?, remark = ?, updated_at = ?
+		WHERE id = ? AND user_id = ?`,
+		a.AccountType, a.Username, a.Password, a.Email, a.Phone,
+		a.PlatformUID, a.HomepageURL, a.TwoFASecret, a.RecoveryEmail, a.Remark, ts, id, userID)
+	if err != nil {
+		return Account{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Account{}, ErrNotFound
+	}
+	return s.AccountByID(userID, id)
+}
+
+func (s *Store) DeleteAccount(userID, id int64) error {
+	if _, err := s.db.Exec(`DELETE FROM environment_accounts WHERE user_id = ? AND account_id = ?`, userID, id); err != nil {
+		return err
+	}
+	res, err := s.db.Exec(`DELETE FROM accounts WHERE id = ? AND user_id = ?`, id, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // DeleteGroup removes a group and leaves its environments ungrouped.
 func (s *Store) DeleteGroup(userID, id int64) error {
 	tx, err := s.db.Begin()
@@ -552,7 +735,94 @@ func (s *Store) ListEnvironments(userID int64) ([]Environment, error) {
 		}
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.attachAccountsToEnvironments(userID, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// attachAccountsToEnvironments loads the bound account IDs for every
+// environment of a tenant in one query.
+func (s *Store) attachAccountsToEnvironments(userID int64, envs []Environment) error {
+	if len(envs) == 0 {
+		return nil
+	}
+	byID := make(map[int64][]int64, len(envs))
+	rows, err := s.db.Query(`SELECT ea.environment_id, ea.account_id
+		FROM environment_accounts ea JOIN environments e ON e.id = ea.environment_id
+		WHERE e.user_id = ? ORDER BY ea.account_id`, userID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var envID, accountID int64
+		if err := rows.Scan(&envID, &accountID); err != nil {
+			return err
+		}
+		byID[envID] = append(byID[envID], accountID)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range envs {
+		ids := byID[envs[i].ID]
+		if ids == nil {
+			ids = []int64{}
+		}
+		envs[i].AccountIDs = ids
+	}
+	return nil
+}
+
+func (s *Store) environmentAccountIDs(userID, envID int64) ([]int64, error) {
+	rows, err := s.db.Query(`SELECT account_id FROM environment_accounts
+		WHERE user_id = ? AND environment_id = ? ORDER BY account_id`, userID, envID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func (s *Store) attachEnvironmentAccounts(userID int64, e Environment) (Environment, error) {
+	ids, err := s.environmentAccountIDs(userID, e.ID)
+	if err != nil {
+		return Environment{}, err
+	}
+	e.AccountIDs = ids
+	return e, nil
+}
+
+// replaceEnvironmentAccounts replaces an environment's bindings with ids.
+// Only accounts owned by the same tenant are linked.
+func (s *Store) replaceEnvironmentAccounts(userID, envID int64, ids []int64) error {
+	if _, err := s.db.Exec(`DELETE FROM environment_accounts WHERE user_id = ? AND environment_id = ?`, userID, envID); err != nil {
+		return err
+	}
+	seen := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		if id <= 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if _, err := s.db.Exec(`INSERT OR IGNORE INTO environment_accounts(environment_id, account_id, user_id)
+			SELECT ?, a.id, ? FROM accounts a WHERE a.id = ? AND a.user_id = ?`, envID, userID, id, userID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // UpsertEnvironment records an environment owned by the tenant: API-mode rows
@@ -594,7 +864,16 @@ func (s *Store) UpsertEnvironment(userID int64, e Environment) (Environment, err
 	if err != nil {
 		return Environment{}, err
 	}
-	return scanEnvironment(s.db.QueryRow(envSelect+` WHERE e.user_id = ? AND e.browser_id = ?`, userID, e.BrowserID), userID)
+	saved, err := scanEnvironment(s.db.QueryRow(envSelect+` WHERE e.user_id = ? AND e.browser_id = ?`, userID, e.BrowserID), userID)
+	if err != nil {
+		return Environment{}, err
+	}
+	if e.AccountIDs != nil {
+		if err := s.replaceEnvironmentAccounts(userID, saved.ID, e.AccountIDs); err != nil {
+			return Environment{}, err
+		}
+	}
+	return s.attachEnvironmentAccounts(userID, saved)
 }
 
 // UpdateEnvironmentConfig edits user-managed fields of a CLI-mode environment.
@@ -611,7 +890,16 @@ func (s *Store) UpdateEnvironmentConfig(userID, id int64, e Environment) (Enviro
 	if n, _ := res.RowsAffected(); n == 0 {
 		return Environment{}, ErrNotFound
 	}
-	return scanEnvironment(s.db.QueryRow(envSelect+` WHERE e.user_id = ? AND e.id = ?`, userID, id), userID)
+	if e.AccountIDs != nil {
+		if err := s.replaceEnvironmentAccounts(userID, id, e.AccountIDs); err != nil {
+			return Environment{}, err
+		}
+	}
+	saved, err := scanEnvironment(s.db.QueryRow(envSelect+` WHERE e.user_id = ? AND e.id = ?`, userID, id), userID)
+	if err != nil {
+		return Environment{}, err
+	}
+	return s.attachEnvironmentAccounts(userID, saved)
 }
 
 func (s *Store) UpdateEnvironmentState(userID, id int64, status int, lastIP string) (Environment, error) {
@@ -624,10 +912,17 @@ func (s *Store) UpdateEnvironmentState(userID, id int64, status int, lastIP stri
 	if n, _ := res.RowsAffected(); n == 0 {
 		return Environment{}, ErrNotFound
 	}
-	return scanEnvironment(s.db.QueryRow(envSelect+` WHERE e.user_id = ? AND e.id = ?`, userID, id), userID)
+	saved, err := scanEnvironment(s.db.QueryRow(envSelect+` WHERE e.user_id = ? AND e.id = ?`, userID, id), userID)
+	if err != nil {
+		return Environment{}, err
+	}
+	return s.attachEnvironmentAccounts(userID, saved)
 }
 
 func (s *Store) DeleteEnvironment(userID, id int64) error {
+	if _, err := s.db.Exec(`DELETE FROM environment_accounts WHERE user_id = ? AND environment_id = ?`, userID, id); err != nil {
+		return err
+	}
 	res, err := s.db.Exec(`DELETE FROM environments WHERE id = ? AND user_id = ?`, id, userID)
 	if err != nil {
 		return err

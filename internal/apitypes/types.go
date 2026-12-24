@@ -72,31 +72,52 @@ type GroupList struct {
 	Groups []Group `json:"groups"`
 }
 
+type Account struct {
+	ID            int64  `json:"id"`
+	AccountType   string `json:"accountType"`
+	Username      string `json:"username"`
+	Password      string `json:"password"`
+	Email         string `json:"email"`
+	Phone         string `json:"phone"`
+	PlatformUID   string `json:"platformUid"`
+	HomepageURL   string `json:"homepageUrl"`
+	TwoFASecret   string `json:"twoFaSecret"`
+	RecoveryEmail string `json:"recoveryEmail"`
+	Remark        string `json:"remark"`
+	CreatedAt     string `json:"createdAt"`
+	UpdatedAt     string `json:"updatedAt"`
+}
+
+type AccountList struct {
+	Accounts []Account `json:"accounts"`
+}
+
 type Environment struct {
-	ID              int64  `json:"id"`
-	Mode            string `json:"mode"`
-	BrowserID       int64  `json:"browserId"`
-	ProfileID       string `json:"profileId"`
-	ProfileName     string `json:"profileName"`
-	GroupID         int64  `json:"groupId"`
-	GroupName       string `json:"groupName"`
-	ProxyID         *int64 `json:"proxyId"`
-	ProxyName       string `json:"proxyName"`
-	BrowserVersion  string `json:"browserVersion"`
-	PlatformVersion string `json:"platformVersion,omitempty"`
-	OSName          int    `json:"osName"`
-	OSVersion       int    `json:"osVersion"`
-	Tabs            string `json:"tabs"`
-	Status          int    `json:"status"`
-	LastIP          string `json:"lastIp"`
-	ProfileDir      string `json:"profileDir"`
-	FPSeed          string `json:"fpseed"`
-	Timezone        string `json:"timezone"`
-	Lang            string `json:"lang"`
-	AcceptLang      string `json:"acceptLang"`
-	ExtraArgs       string `json:"extraArgs"`
-	CreatedAt       string `json:"createdAt"`
-	UpdatedAt       string `json:"updatedAt"`
+	ID              int64   `json:"id"`
+	Mode            string  `json:"mode"`
+	BrowserID       int64   `json:"browserId"`
+	ProfileID       string  `json:"profileId"`
+	ProfileName     string  `json:"profileName"`
+	GroupID         int64   `json:"groupId"`
+	GroupName       string  `json:"groupName"`
+	ProxyID         *int64  `json:"proxyId"`
+	ProxyName       string  `json:"proxyName"`
+	AccountIDs      []int64 `json:"accountIds"`
+	BrowserVersion  string  `json:"browserVersion"`
+	PlatformVersion string  `json:"platformVersion,omitempty"`
+	OSName          int     `json:"osName"`
+	OSVersion       int     `json:"osVersion"`
+	Tabs            string  `json:"tabs"`
+	Status          int     `json:"status"`
+	LastIP          string  `json:"lastIp"`
+	ProfileDir      string  `json:"profileDir"`
+	FPSeed          string  `json:"fpseed"`
+	Timezone        string  `json:"timezone"`
+	Lang            string  `json:"lang"`
+	AcceptLang      string  `json:"acceptLang"`
+	ExtraArgs       string  `json:"extraArgs"`
+	CreatedAt       string  `json:"createdAt"`
+	UpdatedAt       string  `json:"updatedAt"`
 }
 
 type EnvironmentList struct {

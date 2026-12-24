@@ -30,7 +30,7 @@ internal/ys/                                                  Local API mode cli
 internal/browserapi/                                          Built-in API local HTTP service (auth, environment list, open/close, proxy test)
 ```
 
-- Desktop app: MyGo native UI implemented entirely in Go. The main screen follows a BitBrowser-style left/right layout (left navigation: Home / Browser Windows / Groups / Proxies / Settings; right white content panel with a top status bar). The groups page matches BitBrowser (window groups, group name/sort/window count/owner/created time/actions; add, edit, copy, delete, search). Supports environment list search and status filtering, plus proxy list search. Session tokens are stored in `fg-b/session.json` under the user config directory; settings (mode, executable path, profiles root, optional API Key) are stored server-side per tenant.
+- Desktop app: MyGo native UI implemented entirely in Go. The main screen follows a BitBrowser-style left/right layout (left navigation: Home / Browser Windows / Groups / Accounts / Proxies / Settings; right white content panel with a top status bar). The groups page matches BitBrowser (window groups, group name/sort/window count/owner/created time/actions; add, edit, copy, delete, search). The accounts page records platform accounts (type, username, password, email, phone, platform UID, profile URL, 2FA secret, recovery email, notes) with tenant isolation, search, edit, and delete. Supports environment list search and status filtering, plus proxy list search. Session tokens are stored in `fg-b/session.json` under the user config directory; settings (mode, executable path, profiles root, optional API Key) are stored server-side per tenant.
 - Server: `net/http` + SQLite (`modernc.org/sqlite`, pure Go); bcrypt password hashing; random session tokens stored as SHA-256 only, valid for 30 days; proxies and environments are isolated by `user_id`.
 - Database migrations: missing columns are added automatically on startup; legacy `fgb.db` can be upgraded directly (legacy environments are marked as `api` mode).
 
@@ -64,6 +64,8 @@ Chromium WebRTC opens independent UDP sockets directly to STUN servers and bypas
 
 - Does not call the Local API, does not use an API Key, and does not need `--api-key`.
 - **Groups** supports adding groups (name, sort, owner description), editing (name/sort), copying (auto-generated unique copy name), deleting (warns that windows become ungrouped when non-empty), and searching; add/edit dialogs use the BitBrowser layout.
+- **Accounts** records platform accounts per tenant: account type (Twitter, Facebook, Instagram, TikTok, etc.), username, password, email, phone, platform UID, profile URL, 2FA secret, recovery email, and notes; supports search, edit, and delete. Data is stored in the `accounts` table and isolated by `user_id`.
+- The CLI create/edit window dialog has a **Bound account** multi-select listing the tenant's platform accounts, so one browser profile can record several accounts. Bindings are stored in the `environment_accounts` join table (exposed as `accountIds`), shown under the profile name in the environment list ("Account: Twitter · username, Facebook · other"), kept in sync with account renames, and cleared automatically per account when it is deleted. Clicking the window name or the **Account: ...** line opens a read-only **Window details** dialog showing the full browser profile (group, status, proxy, profile ID/directory, kernel/OS versions, fpseed, timezone, language, tabs, extra args, last exit IP) plus full details of every bound account (including password and 2FA secret).
 - **Proxies** supports add, **edit**, delete, and test; in CLI mode, **Test** makes Go request `ip-api.com` through the proxy to obtain the exit IP (HTTP/SOCKS5 and username/password auth supported) without launching YSBrowser.
 - The environment list shows the assigned group and provides **Edit** to change name, group, proxy binding, `fpseed`, timezone, language, tabs, and extra arguments without changing `profileDir` or running state; running environments must be closed before editing.
 - The environment list supports multi-select: per-row checkboxes, a header "Select All" aligned with the row checkboxes (only visible environments matching current search/status/group filters; partial selection shows indeterminate), and **Clear Selection**. Selecting environments shows a batch toolbar for **Batch Start** (stopped environments), **Batch Close** (running environments), and **Batch Delete** (with success/failure counts). Batch start/close share the same core as single-row actions; batch delete asks for confirmation, closes selected running environments first, then deletes server records and cleans each local profile directory, and clears the selection afterward.
@@ -246,13 +248,15 @@ Except register/login/logout and `/healthz`, all endpoints require `Authorizatio
 | PUT | `/api/me/settings` | Save integration mode (`cli`/`api`), executable path, profiles directory, optional API Key |
 | GET/POST | `/api/groups` | Group list (sorted ascending, includes window count) / create |
 | PUT/DELETE | `/api/groups/{id}` | Update group (syncs environment group name) / delete (environments become ungrouped) |
+| GET/POST | `/api/accounts` | Account list / create (platform account records, tenant-isolated) |
+| PUT/DELETE | `/api/accounts/{id}` | Update / delete an account |
 | GET/POST | `/api/proxies` | Proxy list / create |
 | PUT/DELETE | `/api/proxies/{id}` | Update / delete (unbinds environments on delete) |
 | GET/POST | `/api/environments` | Tenant environment list / create or upsert by `(user_id, browserId)`; `mode` is `cli` or `api` |
 | PUT/DELETE | `/api/environments/{id}` | Update running state and exit IP / delete record |
 | PUT | `/api/environments/{id}/config` | Edit CLI environment name, group, proxy, `fpseed`, timezone/language, tabs, and extra args (does not change `profileDir`) |
 
-Key environment JSON fields: `mode`, `browserId`, `profileId`, `profileName`, `group*`, `proxyId`, `tabs`, `status`, `lastIp`, `profileDir`, `fpseed`, `timezone`, `lang`, `acceptLang`, `extraArgs`.
+Key environment JSON fields: `mode`, `browserId`, `profileId`, `profileName`, `group*`, `proxyId`, `accountIds`, `tabs`, `status`, `lastIp`, `profileDir`, `fpseed`, `timezone`, `lang`, `acceptLang`, `extraArgs`.
 
 CLI-mode start/stop, exit-IP lookup, and directory cleanup all happen in the desktop app; the server only stores tenant-scoped configuration and records. Local API-mode browser operations are performed by the desktop app through the local YSBrowser Local API.
 

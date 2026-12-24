@@ -48,6 +48,10 @@ func New(st *store.Store) http.Handler {
 	protected.HandleFunc("POST /api/groups", s.handleCreateGroup)
 	protected.HandleFunc("PUT /api/groups/{id}", s.handleUpdateGroup)
 	protected.HandleFunc("DELETE /api/groups/{id}", s.handleDeleteGroup)
+	protected.HandleFunc("GET /api/accounts", s.handleListAccounts)
+	protected.HandleFunc("POST /api/accounts", s.handleCreateAccount)
+	protected.HandleFunc("PUT /api/accounts/{id}", s.handleUpdateAccount)
+	protected.HandleFunc("DELETE /api/accounts/{id}", s.handleDeleteAccount)
 	protected.HandleFunc("GET /api/proxies", s.handleListProxies)
 	protected.HandleFunc("POST /api/proxies", s.handleCreateProxy)
 	protected.HandleFunc("PUT /api/proxies/{id}", s.handleUpdateProxy)
@@ -456,6 +460,136 @@ func (s *Server) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// --- accounts ---
+
+func toAPIAccount(a store.Account) apitypes.Account {
+	return apitypes.Account{
+		ID: a.ID, AccountType: a.AccountType, Username: a.Username, Password: a.Password,
+		Email: a.Email, Phone: a.Phone, PlatformUID: a.PlatformUID, HomepageURL: a.HomepageURL,
+		TwoFASecret: a.TwoFASecret, RecoveryEmail: a.RecoveryEmail, Remark: a.Remark,
+		CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
+	}
+}
+
+func normalizeAccount(a *apitypes.Account) error {
+	a.AccountType = strings.TrimSpace(a.AccountType)
+	a.Username = strings.TrimSpace(a.Username)
+	a.Email = strings.TrimSpace(a.Email)
+	a.Phone = strings.TrimSpace(a.Phone)
+	a.PlatformUID = strings.TrimSpace(a.PlatformUID)
+	a.HomepageURL = strings.TrimSpace(a.HomepageURL)
+	a.TwoFASecret = strings.TrimSpace(a.TwoFASecret)
+	a.RecoveryEmail = strings.TrimSpace(a.RecoveryEmail)
+	a.Remark = strings.TrimSpace(a.Remark)
+	switch {
+	case a.AccountType == "" || len(a.AccountType) > 64:
+		return errors.New("账号类型不能为空且不超过 64 个字符")
+	case len(a.Username) > 255:
+		return errors.New("用户名不能超过 255 个字符")
+	case len(a.Password) > 512:
+		return errors.New("密码不能超过 512 个字符")
+	case len(a.Email) > 254:
+		return errors.New("邮箱不能超过 254 个字符")
+	case len(a.Phone) > 64:
+		return errors.New("手机号不能超过 64 个字符")
+	case len(a.PlatformUID) > 128:
+		return errors.New("平台 UID 不能超过 128 个字符")
+	case len(a.HomepageURL) > 1024:
+		return errors.New("主页 URL 不能超过 1024 个字符")
+	case len(a.TwoFASecret) > 512:
+		return errors.New("2FA 密钥不能超过 512 个字符")
+	case len(a.RecoveryEmail) > 254:
+		return errors.New("恢复邮箱不能超过 254 个字符")
+	case len(a.Remark) > 2000:
+		return errors.New("备注不能超过 2000 个字符")
+	}
+	return nil
+}
+
+func (s *Server) handleListAccounts(w http.ResponseWriter, r *http.Request) {
+	list, err := s.store.ListAccounts(currentUser(r).ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "读取账号失败")
+		return
+	}
+	out := apitypes.AccountList{Accounts: make([]apitypes.Account, 0, len(list))}
+	for _, a := range list {
+		out.Accounts = append(out.Accounts, toAPIAccount(a))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleCreateAccount(w http.ResponseWriter, r *http.Request) {
+	var req apitypes.Account
+	if err := readJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := normalizeAccount(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	a, err := s.store.CreateAccount(currentUser(r).ID, store.Account{
+		AccountType: req.AccountType, Username: req.Username, Password: req.Password,
+		Email: req.Email, Phone: req.Phone, PlatformUID: req.PlatformUID, HomepageURL: req.HomepageURL,
+		TwoFASecret: req.TwoFASecret, RecoveryEmail: req.RecoveryEmail, Remark: req.Remark,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "创建账号失败")
+		return
+	}
+	writeJSON(w, http.StatusCreated, toAPIAccount(a))
+}
+
+func (s *Server) handleUpdateAccount(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "无效的账号 ID")
+		return
+	}
+	var req apitypes.Account
+	if err := readJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := normalizeAccount(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	a, err := s.store.UpdateAccount(currentUser(r).ID, id, store.Account{
+		AccountType: req.AccountType, Username: req.Username, Password: req.Password,
+		Email: req.Email, Phone: req.Phone, PlatformUID: req.PlatformUID, HomepageURL: req.HomepageURL,
+		TwoFASecret: req.TwoFASecret, RecoveryEmail: req.RecoveryEmail, Remark: req.Remark,
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "账号不存在")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "更新账号失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, toAPIAccount(a))
+}
+
+func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "无效的账号 ID")
+		return
+	}
+	err := s.store.DeleteAccount(currentUser(r).ID, id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "账号不存在")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "删除账号失败")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // --- proxies ---
 
 func toAPIProxy(p store.Proxy) apitypes.Proxy {
@@ -586,6 +720,7 @@ func toAPIEnvironment(e store.Environment) apitypes.Environment {
 	return apitypes.Environment{
 		ID: e.ID, Mode: mode, BrowserID: e.BrowserID, ProfileID: e.ProfileID, ProfileName: e.ProfileName,
 		GroupID: e.GroupID, GroupName: e.GroupName, ProxyID: e.ProxyID, ProxyName: e.ProxyName,
+		AccountIDs:     e.AccountIDs,
 		BrowserVersion: e.BrowserVersion, PlatformVersion: e.PlatformVersion, OSName: e.OSName, OSVersion: e.OSVersion,
 		Tabs: e.Tabs, Status: e.Status, LastIP: e.LastIP,
 		ProfileDir: e.ProfileDir, FPSeed: e.FPSeed, Timezone: e.Timezone, Lang: e.Lang,
@@ -682,6 +817,18 @@ func (s *Server) handleUpsertEnvironment(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
+	if req.AccountIDs != nil {
+		ids, msg, err := s.validateAccountIDs(u.ID, req.AccountIDs)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "校验账号失败")
+			return
+		}
+		if msg != "" {
+			writeError(w, http.StatusBadRequest, msg)
+			return
+		}
+		req.AccountIDs = ids
+	}
 	if req.Mode == "cli" {
 		// CLI-mode groups belong to the tenant; use the stored group name so
 		// the denormalized environment copy never drifts.
@@ -702,7 +849,7 @@ func (s *Server) handleUpsertEnvironment(w http.ResponseWriter, r *http.Request)
 	}
 	e, err := s.store.UpsertEnvironment(u.ID, store.Environment{
 		Mode: req.Mode, BrowserID: req.BrowserID, ProfileID: req.ProfileID, ProfileName: req.ProfileName,
-		GroupID: req.GroupID, GroupName: req.GroupName, ProxyID: req.ProxyID,
+		GroupID: req.GroupID, GroupName: req.GroupName, ProxyID: req.ProxyID, AccountIDs: req.AccountIDs,
 		BrowserVersion: req.BrowserVersion, PlatformVersion: req.PlatformVersion, OSName: req.OSName, OSVersion: req.OSVersion,
 		Tabs: req.Tabs, Status: req.Status, LastIP: req.LastIP,
 		ProfileDir: req.ProfileDir, FPSeed: req.FPSeed, Timezone: req.Timezone, Lang: req.Lang,
@@ -792,6 +939,18 @@ func (s *Server) handleUpdateEnvironmentConfig(w http.ResponseWriter, r *http.Re
 			return
 		}
 	}
+	if req.AccountIDs != nil {
+		ids, msg, err := s.validateAccountIDs(currentUser(r).ID, req.AccountIDs)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "校验账号失败")
+			return
+		}
+		if msg != "" {
+			writeError(w, http.StatusBadRequest, msg)
+			return
+		}
+		req.AccountIDs = ids
+	}
 	if req.GroupID != 0 {
 		g, gerr := s.store.GroupByID(currentUser(r).ID, req.GroupID)
 		if errors.Is(gerr, store.ErrNotFound) {
@@ -808,7 +967,7 @@ func (s *Server) handleUpdateEnvironmentConfig(w http.ResponseWriter, r *http.Re
 	}
 	e, err := s.store.UpdateEnvironmentConfig(currentUser(r).ID, id, store.Environment{
 		ProfileName: req.ProfileName, GroupID: req.GroupID, GroupName: req.GroupName,
-		ProxyID: req.ProxyID, BrowserVersion: req.BrowserVersion, PlatformVersion: req.PlatformVersion,
+		ProxyID: req.ProxyID, AccountIDs: req.AccountIDs, BrowserVersion: req.BrowserVersion, PlatformVersion: req.PlatformVersion,
 		Tabs: req.Tabs, FPSeed: req.FPSeed,
 		Timezone: req.Timezone, Lang: req.Lang, AcceptLang: req.AcceptLang, ExtraArgs: req.ExtraArgs,
 	})
@@ -821,6 +980,35 @@ func (s *Server) handleUpdateEnvironmentConfig(w http.ResponseWriter, r *http.Re
 		return
 	}
 	writeJSON(w, http.StatusOK, toAPIEnvironment(e))
+}
+
+// validateAccountIDs checks that every bound account belongs to the tenant and
+// removes duplicates while keeping the requested order. A nil slice means the
+// caller did not specify bindings and keeps the existing ones.
+func (s *Server) validateAccountIDs(userID int64, ids []int64) ([]int64, string, error) {
+	if len(ids) > 100 {
+		return nil, "绑定账号数量不能超过 100 个", nil
+	}
+	out := make([]int64, 0, len(ids))
+	seen := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			return nil, "账号不存在", nil
+		}
+		if seen[id] {
+			continue
+		}
+		ok, err := s.store.AccountExists(userID, id)
+		if err != nil {
+			return nil, "", err
+		}
+		if !ok {
+			return nil, "账号不存在", nil
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out, "", nil
 }
 
 // validateExtraArgs rejects extra launch args that would override managed flags.

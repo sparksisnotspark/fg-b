@@ -178,6 +178,18 @@ func (msgs Messages) CommonRefresh() string {
 	return Catalog.Format(msgs.locale, "commonRefresh", nil)
 }
 
+// CommonClose says "关闭"
+// in the language the app shows.
+func CommonClose() string {
+	return i18n.Say(func(l string) string { return In(l).CommonClose() })
+}
+
+// CommonClose says "关闭"
+// in the language of msgs.
+func (msgs Messages) CommonClose() string {
+	return Catalog.Format(msgs.locale, "commonClose", nil)
+}
+
 // AuthServer says "服务器地址"
 // in the language the app shows.
 func AuthServer() string {
@@ -428,6 +440,18 @@ func NavGroups() string {
 // in the language of msgs.
 func (msgs Messages) NavGroups() string {
 	return Catalog.Format(msgs.locale, "navGroups", nil)
+}
+
+// NavAccounts says "账号管理"
+// in the language the app shows.
+func NavAccounts() string {
+	return i18n.Say(func(l string) string { return In(l).NavAccounts() })
+}
+
+// NavAccounts says "账号管理"
+// in the language of msgs.
+func (msgs Messages) NavAccounts() string {
+	return Catalog.Format(msgs.locale, "navAccounts", nil)
 }
 
 // NavProxies says "代理IP"
@@ -2698,6 +2722,150 @@ func (msgs Messages) ColCreatedAt() string {
 	return Catalog.Format(msgs.locale, "colCreatedAt", nil)
 }
 
+// AccountsAdd says "添加账号"
+// in the language the app shows.
+func AccountsAdd() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsAdd() })
+}
+
+// AccountsAdd says "添加账号"
+// in the language of msgs.
+func (msgs Messages) AccountsAdd() string {
+	return Catalog.Format(msgs.locale, "accountsAdd", nil)
+}
+
+// AccountSearchPlaceholder says "搜索账号类型、用户名、邮箱、备注"
+// in the language the app shows.
+func AccountSearchPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).AccountSearchPlaceholder() })
+}
+
+// AccountSearchPlaceholder says "搜索账号类型、用户名、邮箱、备注"
+// in the language of msgs.
+func (msgs Messages) AccountSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "accountSearchPlaceholder", nil)
+}
+
+// AccountSearchLabel says "搜索账号"
+// in the language the app shows.
+func AccountSearchLabel() string {
+	return i18n.Say(func(l string) string { return In(l).AccountSearchLabel() })
+}
+
+// AccountSearchLabel says "搜索账号"
+// in the language of msgs.
+func (msgs Messages) AccountSearchLabel() string {
+	return Catalog.Format(msgs.locale, "accountSearchLabel", nil)
+}
+
+// AccountsCount says "共 {count} 个账号"
+// in the language the app shows.
+func AccountsCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).AccountsCount(count) })
+}
+
+// AccountsCount says "共 {count} 个账号"
+// in the language of msgs.
+func (msgs Messages) AccountsCount(count int) string {
+	return Catalog.Format(msgs.locale, "accountsCount", map[string]any{"count": count})
+}
+
+// AccountsNoMatch says "没有匹配的账号"
+// in the language the app shows.
+func AccountsNoMatch() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsNoMatch() })
+}
+
+// AccountsNoMatch says "没有匹配的账号"
+// in the language of msgs.
+func (msgs Messages) AccountsNoMatch() string {
+	return Catalog.Format(msgs.locale, "accountsNoMatch", nil)
+}
+
+// AccountsEmpty says "暂无账号，点击「添加账号」记录第一个平台账号。"
+// in the language the app shows.
+func AccountsEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).AccountsEmpty() })
+}
+
+// AccountsEmpty says "暂无账号，点击「添加账号」记录第一个平台账号。"
+// in the language of msgs.
+func (msgs Messages) AccountsEmpty() string {
+	return Catalog.Format(msgs.locale, "accountsEmpty", nil)
+}
+
+// ColAccountType says "账号类型"
+// in the language the app shows.
+func ColAccountType() string {
+	return i18n.Say(func(l string) string { return In(l).ColAccountType() })
+}
+
+// ColAccountType says "账号类型"
+// in the language of msgs.
+func (msgs Messages) ColAccountType() string {
+	return Catalog.Format(msgs.locale, "colAccountType", nil)
+}
+
+// ColAccountUsername says "用户名"
+// in the language the app shows.
+func ColAccountUsername() string {
+	return i18n.Say(func(l string) string { return In(l).ColAccountUsername() })
+}
+
+// ColAccountUsername says "用户名"
+// in the language of msgs.
+func (msgs Messages) ColAccountUsername() string {
+	return Catalog.Format(msgs.locale, "colAccountUsername", nil)
+}
+
+// ColAccountEmail says "邮箱"
+// in the language the app shows.
+func ColAccountEmail() string {
+	return i18n.Say(func(l string) string { return In(l).ColAccountEmail() })
+}
+
+// ColAccountEmail says "邮箱"
+// in the language of msgs.
+func (msgs Messages) ColAccountEmail() string {
+	return Catalog.Format(msgs.locale, "colAccountEmail", nil)
+}
+
+// ColAccountPhone says "手机号"
+// in the language the app shows.
+func ColAccountPhone() string {
+	return i18n.Say(func(l string) string { return In(l).ColAccountPhone() })
+}
+
+// ColAccountPhone says "手机号"
+// in the language of msgs.
+func (msgs Messages) ColAccountPhone() string {
+	return Catalog.Format(msgs.locale, "colAccountPhone", nil)
+}
+
+// ColAccountPlatformUID says "平台UID"
+// in the language the app shows.
+func ColAccountPlatformUID() string {
+	return i18n.Say(func(l string) string { return In(l).ColAccountPlatformUID() })
+}
+
+// ColAccountPlatformUID says "平台UID"
+// in the language of msgs.
+func (msgs Messages) ColAccountPlatformUID() string {
+	return Catalog.Format(msgs.locale, "colAccountPlatformUID", nil)
+}
+
+// ColAccountRemark says "备注"
+// in the language the app shows.
+func ColAccountRemark() string {
+	return i18n.Say(func(l string) string { return In(l).ColAccountRemark() })
+}
+
+// ColAccountRemark says "备注"
+// in the language of msgs.
+func (msgs Messages) ColAccountRemark() string {
+	return Catalog.Format(msgs.locale, "colAccountRemark", nil)
+}
+
 // ProxySearchPlaceholder says "搜索代理名称、主机、备注"
 // in the language the app shows.
 func ProxySearchPlaceholder() string {
@@ -3310,6 +3478,54 @@ func (msgs Messages) EnvGroupSelectLabel() string {
 	return Catalog.Format(msgs.locale, "envGroupSelectLabel", nil)
 }
 
+// EnvAccountLabel says "绑定账号"
+// in the language the app shows.
+func EnvAccountLabel() string {
+	return i18n.Say(func(l string) string { return In(l).EnvAccountLabel() })
+}
+
+// EnvAccountLabel says "绑定账号"
+// in the language of msgs.
+func (msgs Messages) EnvAccountLabel() string {
+	return Catalog.Format(msgs.locale, "envAccountLabel", nil)
+}
+
+// EnvAccountUnbound says "不绑定账号"
+// in the language the app shows.
+func EnvAccountUnbound() string {
+	return i18n.Say(func(l string) string { return In(l).EnvAccountUnbound() })
+}
+
+// EnvAccountUnbound says "不绑定账号"
+// in the language of msgs.
+func (msgs Messages) EnvAccountUnbound() string {
+	return Catalog.Format(msgs.locale, "envAccountUnbound", nil)
+}
+
+// EnvAccountEmptyHint says "暂无账号，请先在「账号管理」添加"
+// in the language the app shows.
+func EnvAccountEmptyHint() string {
+	return i18n.Say(func(l string) string { return In(l).EnvAccountEmptyHint() })
+}
+
+// EnvAccountEmptyHint says "暂无账号，请先在「账号管理」添加"
+// in the language of msgs.
+func (msgs Messages) EnvAccountEmptyHint() string {
+	return Catalog.Format(msgs.locale, "envAccountEmptyHint", nil)
+}
+
+// EnvAccountBound says "账号：{name}"
+// in the language the app shows.
+func EnvAccountBound(name string) string {
+	return i18n.Say(func(l string) string { return In(l).EnvAccountBound(name) })
+}
+
+// EnvAccountBound says "账号：{name}"
+// in the language of msgs.
+func (msgs Messages) EnvAccountBound(name string) string {
+	return Catalog.Format(msgs.locale, "envAccountBound", map[string]any{"name": name})
+}
+
 // EnvGroupEmptyHint says "可在「分组管理」创建分组"
 // in the language the app shows.
 func EnvGroupEmptyHint() string {
@@ -3910,6 +4126,342 @@ func (msgs Messages) GroupOwnerHint() string {
 	return Catalog.Format(msgs.locale, "groupOwnerHint", nil)
 }
 
+// EnvDetailTitle says "窗口详情"
+// in the language the app shows.
+func EnvDetailTitle() string {
+	return i18n.Say(func(l string) string { return In(l).EnvDetailTitle() })
+}
+
+// EnvDetailTitle says "窗口详情"
+// in the language of msgs.
+func (msgs Messages) EnvDetailTitle() string {
+	return Catalog.Format(msgs.locale, "envDetailTitle", nil)
+}
+
+// EnvDetailWindowSection says "窗口信息"
+// in the language the app shows.
+func EnvDetailWindowSection() string {
+	return i18n.Say(func(l string) string { return In(l).EnvDetailWindowSection() })
+}
+
+// EnvDetailWindowSection says "窗口信息"
+// in the language of msgs.
+func (msgs Messages) EnvDetailWindowSection() string {
+	return Catalog.Format(msgs.locale, "envDetailWindowSection", nil)
+}
+
+// EnvDetailProfileDir says "配置目录"
+// in the language the app shows.
+func EnvDetailProfileDir() string {
+	return i18n.Say(func(l string) string { return In(l).EnvDetailProfileDir() })
+}
+
+// EnvDetailProfileDir says "配置目录"
+// in the language of msgs.
+func (msgs Messages) EnvDetailProfileDir() string {
+	return Catalog.Format(msgs.locale, "envDetailProfileDir", nil)
+}
+
+// EnvDetailNoAccount says "未绑定账号"
+// in the language the app shows.
+func EnvDetailNoAccount() string {
+	return i18n.Say(func(l string) string { return In(l).EnvDetailNoAccount() })
+}
+
+// EnvDetailNoAccount says "未绑定账号"
+// in the language of msgs.
+func (msgs Messages) EnvDetailNoAccount() string {
+	return Catalog.Format(msgs.locale, "envDetailNoAccount", nil)
+}
+
+// AccountDialogAdd says "添加账号"
+// in the language the app shows.
+func AccountDialogAdd() string {
+	return i18n.Say(func(l string) string { return In(l).AccountDialogAdd() })
+}
+
+// AccountDialogAdd says "添加账号"
+// in the language of msgs.
+func (msgs Messages) AccountDialogAdd() string {
+	return Catalog.Format(msgs.locale, "accountDialogAdd", nil)
+}
+
+// AccountDialogEdit says "编辑账号"
+// in the language the app shows.
+func AccountDialogEdit() string {
+	return i18n.Say(func(l string) string { return In(l).AccountDialogEdit() })
+}
+
+// AccountDialogEdit says "编辑账号"
+// in the language of msgs.
+func (msgs Messages) AccountDialogEdit() string {
+	return Catalog.Format(msgs.locale, "accountDialogEdit", nil)
+}
+
+// AccountTypeLabel says "账号类型"
+// in the language the app shows.
+func AccountTypeLabel() string {
+	return i18n.Say(func(l string) string { return In(l).AccountTypeLabel() })
+}
+
+// AccountTypeLabel says "账号类型"
+// in the language of msgs.
+func (msgs Messages) AccountTypeLabel() string {
+	return Catalog.Format(msgs.locale, "accountTypeLabel", nil)
+}
+
+// AccountTypeOther says "其他"
+// in the language the app shows.
+func AccountTypeOther() string {
+	return i18n.Say(func(l string) string { return In(l).AccountTypeOther() })
+}
+
+// AccountTypeOther says "其他"
+// in the language of msgs.
+func (msgs Messages) AccountTypeOther() string {
+	return Catalog.Format(msgs.locale, "accountTypeOther", nil)
+}
+
+// AccountUsernameLabel says "用户名"
+// in the language the app shows.
+func AccountUsernameLabel() string {
+	return i18n.Say(func(l string) string { return In(l).AccountUsernameLabel() })
+}
+
+// AccountUsernameLabel says "用户名"
+// in the language of msgs.
+func (msgs Messages) AccountUsernameLabel() string {
+	return Catalog.Format(msgs.locale, "accountUsernameLabel", nil)
+}
+
+// AccountUsernamePlaceholder says "请输入平台用户名"
+// in the language the app shows.
+func AccountUsernamePlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).AccountUsernamePlaceholder() })
+}
+
+// AccountUsernamePlaceholder says "请输入平台用户名"
+// in the language of msgs.
+func (msgs Messages) AccountUsernamePlaceholder() string {
+	return Catalog.Format(msgs.locale, "accountUsernamePlaceholder", nil)
+}
+
+// AccountPasswordLabel says "密码"
+// in the language the app shows.
+func AccountPasswordLabel() string {
+	return i18n.Say(func(l string) string { return In(l).AccountPasswordLabel() })
+}
+
+// AccountPasswordLabel says "密码"
+// in the language of msgs.
+func (msgs Messages) AccountPasswordLabel() string {
+	return Catalog.Format(msgs.locale, "accountPasswordLabel", nil)
+}
+
+// AccountPasswordPlaceholder says "请输入密码"
+// in the language the app shows.
+func AccountPasswordPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).AccountPasswordPlaceholder() })
+}
+
+// AccountPasswordPlaceholder says "请输入密码"
+// in the language of msgs.
+func (msgs Messages) AccountPasswordPlaceholder() string {
+	return Catalog.Format(msgs.locale, "accountPasswordPlaceholder", nil)
+}
+
+// AccountEmailLabel says "邮箱"
+// in the language the app shows.
+func AccountEmailLabel() string {
+	return i18n.Say(func(l string) string { return In(l).AccountEmailLabel() })
+}
+
+// AccountEmailLabel says "邮箱"
+// in the language of msgs.
+func (msgs Messages) AccountEmailLabel() string {
+	return Catalog.Format(msgs.locale, "accountEmailLabel", nil)
+}
+
+// AccountEmailPlaceholder says "请输入邮箱地址"
+// in the language the app shows.
+func AccountEmailPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).AccountEmailPlaceholder() })
+}
+
+// AccountEmailPlaceholder says "请输入邮箱地址"
+// in the language of msgs.
+func (msgs Messages) AccountEmailPlaceholder() string {
+	return Catalog.Format(msgs.locale, "accountEmailPlaceholder", nil)
+}
+
+// AccountPhoneLabel says "手机号"
+// in the language the app shows.
+func AccountPhoneLabel() string {
+	return i18n.Say(func(l string) string { return In(l).AccountPhoneLabel() })
+}
+
+// AccountPhoneLabel says "手机号"
+// in the language of msgs.
+func (msgs Messages) AccountPhoneLabel() string {
+	return Catalog.Format(msgs.locale, "accountPhoneLabel", nil)
+}
+
+// AccountPhonePlaceholder says "请输入手机号"
+// in the language the app shows.
+func AccountPhonePlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).AccountPhonePlaceholder() })
+}
+
+// AccountPhonePlaceholder says "请输入手机号"
+// in the language of msgs.
+func (msgs Messages) AccountPhonePlaceholder() string {
+	return Catalog.Format(msgs.locale, "accountPhonePlaceholder", nil)
+}
+
+// AccountPlatformUIDLabel says "平台UID"
+// in the language the app shows.
+func AccountPlatformUIDLabel() string {
+	return i18n.Say(func(l string) string { return In(l).AccountPlatformUIDLabel() })
+}
+
+// AccountPlatformUIDLabel says "平台UID"
+// in the language of msgs.
+func (msgs Messages) AccountPlatformUIDLabel() string {
+	return Catalog.Format(msgs.locale, "accountPlatformUIDLabel", nil)
+}
+
+// AccountPlatformUIDPlaceholder says "请输入平台唯一ID"
+// in the language the app shows.
+func AccountPlatformUIDPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).AccountPlatformUIDPlaceholder() })
+}
+
+// AccountPlatformUIDPlaceholder says "请输入平台唯一ID"
+// in the language of msgs.
+func (msgs Messages) AccountPlatformUIDPlaceholder() string {
+	return Catalog.Format(msgs.locale, "accountPlatformUIDPlaceholder", nil)
+}
+
+// AccountHomepageLabel says "主页URL"
+// in the language the app shows.
+func AccountHomepageLabel() string {
+	return i18n.Say(func(l string) string { return In(l).AccountHomepageLabel() })
+}
+
+// AccountHomepageLabel says "主页URL"
+// in the language of msgs.
+func (msgs Messages) AccountHomepageLabel() string {
+	return Catalog.Format(msgs.locale, "accountHomepageLabel", nil)
+}
+
+// AccountHomepagePlaceholder says "请输入账号主页URL"
+// in the language the app shows.
+func AccountHomepagePlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).AccountHomepagePlaceholder() })
+}
+
+// AccountHomepagePlaceholder says "请输入账号主页URL"
+// in the language of msgs.
+func (msgs Messages) AccountHomepagePlaceholder() string {
+	return Catalog.Format(msgs.locale, "accountHomepagePlaceholder", nil)
+}
+
+// AccountTwoFALabel says "2FA密钥"
+// in the language the app shows.
+func AccountTwoFALabel() string {
+	return i18n.Say(func(l string) string { return In(l).AccountTwoFALabel() })
+}
+
+// AccountTwoFALabel says "2FA密钥"
+// in the language of msgs.
+func (msgs Messages) AccountTwoFALabel() string {
+	return Catalog.Format(msgs.locale, "accountTwoFALabel", nil)
+}
+
+// AccountTwoFAPlaceholder says "请输入2FA验证密钥"
+// in the language the app shows.
+func AccountTwoFAPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).AccountTwoFAPlaceholder() })
+}
+
+// AccountTwoFAPlaceholder says "请输入2FA验证密钥"
+// in the language of msgs.
+func (msgs Messages) AccountTwoFAPlaceholder() string {
+	return Catalog.Format(msgs.locale, "accountTwoFAPlaceholder", nil)
+}
+
+// AccountRecoveryEmailLabel says "恢复邮箱"
+// in the language the app shows.
+func AccountRecoveryEmailLabel() string {
+	return i18n.Say(func(l string) string { return In(l).AccountRecoveryEmailLabel() })
+}
+
+// AccountRecoveryEmailLabel says "恢复邮箱"
+// in the language of msgs.
+func (msgs Messages) AccountRecoveryEmailLabel() string {
+	return Catalog.Format(msgs.locale, "accountRecoveryEmailLabel", nil)
+}
+
+// AccountRecoveryEmailPlaceholder says "请输入恢复邮箱"
+// in the language the app shows.
+func AccountRecoveryEmailPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).AccountRecoveryEmailPlaceholder() })
+}
+
+// AccountRecoveryEmailPlaceholder says "请输入恢复邮箱"
+// in the language of msgs.
+func (msgs Messages) AccountRecoveryEmailPlaceholder() string {
+	return Catalog.Format(msgs.locale, "accountRecoveryEmailPlaceholder", nil)
+}
+
+// AccountRemarkLabel says "备注"
+// in the language the app shows.
+func AccountRemarkLabel() string {
+	return i18n.Say(func(l string) string { return In(l).AccountRemarkLabel() })
+}
+
+// AccountRemarkLabel says "备注"
+// in the language of msgs.
+func (msgs Messages) AccountRemarkLabel() string {
+	return Catalog.Format(msgs.locale, "accountRemarkLabel", nil)
+}
+
+// AccountRemarkPlaceholder says "请输入备注信息"
+// in the language the app shows.
+func AccountRemarkPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).AccountRemarkPlaceholder() })
+}
+
+// AccountRemarkPlaceholder says "请输入备注信息"
+// in the language of msgs.
+func (msgs Messages) AccountRemarkPlaceholder() string {
+	return Catalog.Format(msgs.locale, "accountRemarkPlaceholder", nil)
+}
+
+// AccountErrType says "请选择账号类型（不超过 64 个字符）"
+// in the language the app shows.
+func AccountErrType() string {
+	return i18n.Say(func(l string) string { return In(l).AccountErrType() })
+}
+
+// AccountErrType says "请选择账号类型（不超过 64 个字符）"
+// in the language of msgs.
+func (msgs Messages) AccountErrType() string {
+	return Catalog.Format(msgs.locale, "accountErrType", nil)
+}
+
+// AccountErrTooLong says "内容过长，请检查输入"
+// in the language the app shows.
+func AccountErrTooLong() string {
+	return i18n.Say(func(l string) string { return In(l).AccountErrTooLong() })
+}
+
+// AccountErrTooLong says "内容过长，请检查输入"
+// in the language of msgs.
+func (msgs Messages) AccountErrTooLong() string {
+	return Catalog.Format(msgs.locale, "accountErrTooLong", nil)
+}
+
 // DeleteTitle says "确认删除"
 // in the language the app shows.
 func DeleteTitle() string {
@@ -3992,6 +4544,18 @@ func DeleteGroup(name string) string {
 // in the language of msgs.
 func (msgs Messages) DeleteGroup(name string) string {
 	return Catalog.Format(msgs.locale, "deleteGroup", map[string]any{"name": name})
+}
+
+// DeleteAccount says "将删除账号「{name}」，不可恢复。"
+// in the language the app shows.
+func DeleteAccount(name string) string {
+	return i18n.Say(func(l string) string { return In(l).DeleteAccount(name) })
+}
+
+// DeleteAccount says "将删除账号「{name}」，不可恢复。"
+// in the language of msgs.
+func (msgs Messages) DeleteAccount(name string) string {
+	return Catalog.Format(msgs.locale, "deleteAccount", map[string]any{"name": name})
 }
 
 // ErrServerRequired says "请填写服务器地址"
@@ -4090,6 +4654,18 @@ func (msgs Messages) ToastLoadGroupsFailed(error string) string {
 	return Catalog.Format(msgs.locale, "toastLoadGroupsFailed", map[string]any{"error": error})
 }
 
+// ToastLoadAccountsFailed says "加载账号失败：{error}"
+// in the language the app shows.
+func ToastLoadAccountsFailed(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastLoadAccountsFailed(error) })
+}
+
+// ToastLoadAccountsFailed says "加载账号失败：{error}"
+// in the language of msgs.
+func (msgs Messages) ToastLoadAccountsFailed(error string) string {
+	return Catalog.Format(msgs.locale, "toastLoadAccountsFailed", map[string]any{"error": error})
+}
+
 // YsCliReady says "命令行模式就绪 · {base}"
 // in the language the app shows.
 func YsCliReady(base string) string {
@@ -4172,6 +4748,18 @@ func ErrEnvNameRequired() string {
 // in the language of msgs.
 func (msgs Messages) ErrEnvNameRequired() string {
 	return Catalog.Format(msgs.locale, "errEnvNameRequired", nil)
+}
+
+// ErrEnvAccountInvalid says "请选择有效的账号"
+// in the language the app shows.
+func ErrEnvAccountInvalid() string {
+	return i18n.Say(func(l string) string { return In(l).ErrEnvAccountInvalid() })
+}
+
+// ErrEnvAccountInvalid says "请选择有效的账号"
+// in the language of msgs.
+func (msgs Messages) ErrEnvAccountInvalid() string {
+	return Catalog.Format(msgs.locale, "errEnvAccountInvalid", nil)
 }
 
 // ErrEnvNameTooLong says "配置名称不能超过 64 个字符"
@@ -4654,6 +5242,30 @@ func (msgs Messages) ToastGroupAdded() string {
 	return Catalog.Format(msgs.locale, "toastGroupAdded", nil)
 }
 
+// ToastAccountUpdated says "账号已更新"
+// in the language the app shows.
+func ToastAccountUpdated() string {
+	return i18n.Say(func(l string) string { return In(l).ToastAccountUpdated() })
+}
+
+// ToastAccountUpdated says "账号已更新"
+// in the language of msgs.
+func (msgs Messages) ToastAccountUpdated() string {
+	return Catalog.Format(msgs.locale, "toastAccountUpdated", nil)
+}
+
+// ToastAccountAdded says "账号已添加"
+// in the language the app shows.
+func ToastAccountAdded() string {
+	return i18n.Say(func(l string) string { return In(l).ToastAccountAdded() })
+}
+
+// ToastAccountAdded says "账号已添加"
+// in the language of msgs.
+func (msgs Messages) ToastAccountAdded() string {
+	return Catalog.Format(msgs.locale, "toastAccountAdded", nil)
+}
+
 // GroupCopySuffix says " 副本"
 // in the language the app shows.
 func GroupCopySuffix() string {
@@ -4760,6 +5372,18 @@ func ToastGroupDeleted(name string) string {
 // in the language of msgs.
 func (msgs Messages) ToastGroupDeleted(name string) string {
 	return Catalog.Format(msgs.locale, "toastGroupDeleted", map[string]any{"name": name})
+}
+
+// ToastAccountDeleted says "账号已删除：{name}"
+// in the language the app shows.
+func ToastAccountDeleted(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastAccountDeleted(name) })
+}
+
+// ToastAccountDeleted says "账号已删除：{name}"
+// in the language of msgs.
+func (msgs Messages) ToastAccountDeleted(name string) string {
+	return Catalog.Format(msgs.locale, "toastAccountDeleted", map[string]any{"name": name})
 }
 
 // ToastProxyDeleted says "代理已删除：{name}"

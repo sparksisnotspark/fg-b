@@ -12,6 +12,7 @@
   "commonCancel": "取消",
   "commonConfirm": "确定",
   "commonRefresh": "刷新",
+  "commonClose": "关闭",
   "authServer": "服务器地址",
   "authTenant": "租户名称（可选）",
   "authTenantPlaceholder": "例如：电商团队",
@@ -33,6 +34,7 @@
   "navHome": "首页",
   "navEnvs": "浏览器窗口",
   "navGroups": "分组管理",
+  "navAccounts": "账号管理",
   "navProxies": "代理IP",
   "navSettings": "系统设置",
   "navSectionMain": "导航",
@@ -50,12 +52,24 @@
   "homeWelcome": "欢迎使用 FG-B 指纹浏览器",
   "homeMainAccount": "主账号",
   "homeTotal": "总数 {count}",
-  "@homeTotal": {"placeholders": {"count": {"type": "int"}}},
+  "@homeTotal": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "homeTotalEnvs": "环境总数",
   "homeNotStarted": "未启动",
   "homeOpenEnvs": "打开浏览器窗口",
   "homeProxyCount": "共 {count} 个代理",
-  "@homeProxyCount": {"placeholders": {"count": {"type": "int"}}},
+  "@homeProxyCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "homeHttpProxy": "HTTP 代理",
   "homeSocksProxy": "SOCKS5 代理",
   "homeAddProxy": "添加代理",
@@ -66,7 +80,16 @@
   "homeYsConnectErr": "YSBrowser 未连接：{error}",
   "homeYsReadErr": "读取 YSBrowser 环境失败：{error}",
   "homeYsConnected": "YSBrowser {version} 已连接 · 运行中 {running}",
-  "@homeYsConnected": {"placeholders": {"version": {"type": "String"}, "running": {"type": "int"}}},
+  "@homeYsConnected": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "running": {
+        "type": "int"
+      }
+    }
+  },
   "homeCurrentTenant": "当前租户",
   "homeTenantInfo": "租户：{tenant} · 邮箱：{email}",
   "settingsTitle": "YSBrowser 设置",
@@ -161,7 +184,13 @@
   "envTabRunning": "已打开",
   "envTabStopped": "未启动",
   "envCount": "共 {count} 个环境",
-  "@envCount": {"placeholders": {"count": {"type": "int"}}},
+  "@envCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "envNoMatch": "没有匹配的环境",
   "envFilterEmpty": "当前筛选条件下没有环境",
   "envEmpty": "暂无环境，点击「创建窗口」创建第一个指纹浏览器环境。",
@@ -188,34 +217,118 @@
   "envSelectAll": "全选",
   "envSelectRow": "选择环境 {name}",
   "envSelectedCount": "已选择 {count} 个环境",
-  "@envSelectedCount": {"placeholders": {"count": {"type": "int"}}},
+  "@envSelectedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "envBatchStart": "批量启动",
   "envBatchClose": "批量关闭",
   "envClearSelection": "取消选择",
   "envBatchStarted": "已启动 {count} 个环境",
-  "@envBatchStarted": {"placeholders": {"count": {"type": "int"}}},
+  "@envBatchStarted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "envBatchStartPartial": "已启动 {ok} 个环境，{failed} 个失败：{error}",
-  "@envBatchStartPartial": {"placeholders": {"ok": {"type": "int"}, "failed": {"type": "int"}, "error": {"type": "String"}}},
+  "@envBatchStartPartial": {
+    "placeholders": {
+      "ok": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      },
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "envBatchStartNone": "批量启动失败：{error}",
   "envBatchStopped": "已关闭 {count} 个环境",
-  "@envBatchStopped": {"placeholders": {"count": {"type": "int"}}},
+  "@envBatchStopped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "envBatchStopPartial": "已关闭 {ok} 个环境，{failed} 个失败：{error}",
-  "@envBatchStopPartial": {"placeholders": {"ok": {"type": "int"}, "failed": {"type": "int"}, "error": {"type": "String"}}},
+  "@envBatchStopPartial": {
+    "placeholders": {
+      "ok": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      },
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "envBatchStopNone": "批量关闭失败：{error}",
   "envBatchNothingToStart": "选中的环境已在运行或无法启动",
   "envBatchNothingToClose": "选中的环境均未在运行",
   "envBatchDelete": "批量删除",
   "deleteEnvBatchCli": "将删除选中的 {count} 个环境、服务端记录和本地 profile 目录（运行中的会先关闭），不可恢复。",
-  "@deleteEnvBatchCli": {"placeholders": {"count": {"type": "int"}}},
+  "@deleteEnvBatchCli": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "deleteEnvBatchApi": "将删除选中的 {count} 个环境及其本地浏览器配置，不可恢复。",
-  "@deleteEnvBatchApi": {"placeholders": {"count": {"type": "int"}}},
+  "@deleteEnvBatchApi": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "envBatchDeleted": "已删除 {count} 个环境",
-  "@envBatchDeleted": {"placeholders": {"count": {"type": "int"}}},
+  "@envBatchDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "envBatchDeletedPartial": "已删除 {ok} 个环境，{failed} 个失败：{error}",
-  "@envBatchDeletedPartial": {"placeholders": {"ok": {"type": "int"}, "failed": {"type": "int"}, "error": {"type": "String"}}},
+  "@envBatchDeletedPartial": {
+    "placeholders": {
+      "ok": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      },
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "envBatchDeleteNone": "批量删除失败：{error}",
   "envBatchDeletedDirFailed": "已删除 {ok} 个环境，{failed} 个本地目录清理失败：{error}",
-  "@envBatchDeletedDirFailed": {"placeholders": {"ok": {"type": "int"}, "failed": {"type": "int"}, "error": {"type": "String"}}},
+  "@envBatchDeletedDirFailed": {
+    "placeholders": {
+      "ok": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      },
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "actionClose": "关闭",
   "actionStart": "启动",
   "actionEdit": "编辑",
@@ -229,7 +342,13 @@
   "groupsSearchPlaceholder": "搜索分组名称",
   "groupsSearchLabel": "搜索分组",
   "groupsCount": "共 {count} 条",
-  "@groupsCount": {"placeholders": {"count": {"type": "int"}}},
+  "@groupsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "groupsNoMatch": "没有匹配的分组",
   "groupsEmpty": "暂无分组，点击「添加分组」创建第一个窗口分组。",
   "colGroupName": "分组名称",
@@ -237,10 +356,35 @@
   "colWindowCount": "分组窗口数",
   "colOwner": "归属",
   "colCreatedAt": "创建时间",
+  "accountsAdd": "添加账号",
+  "accountSearchPlaceholder": "搜索账号类型、用户名、邮箱、备注",
+  "accountSearchLabel": "搜索账号",
+  "accountsCount": "共 {count} 个账号",
+  "@accountsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "accountsNoMatch": "没有匹配的账号",
+  "accountsEmpty": "暂无账号，点击「添加账号」记录第一个平台账号。",
+  "colAccountType": "账号类型",
+  "colAccountUsername": "用户名",
+  "colAccountEmail": "邮箱",
+  "colAccountPhone": "手机号",
+  "colAccountPlatformUID": "平台UID",
+  "colAccountRemark": "备注",
   "proxySearchPlaceholder": "搜索代理名称、主机、备注",
   "proxySearchLabel": "搜索代理",
   "proxyCount": "共 {count} 个代理",
-  "@proxyCount": {"placeholders": {"count": {"type": "int"}}},
+  "@proxyCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "proxiesNoMatch": "没有匹配的代理",
   "proxiesEmpty": "暂无代理，点击「添加代理」录入 http/socks5 代理。",
   "colProxyName": "代理名称",
@@ -268,7 +412,13 @@
   "proxySelectAll": "全选",
   "proxySelectRow": "选择代理 {name}",
   "proxySelectedCount": "已选择 {count} 个代理",
-  "@proxySelectedCount": {"placeholders": {"count": {"type": "int"}}},
+  "@proxySelectedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "proxyBatchTest": "测试选中",
   "proxyStatusTesting": "测试中…",
   "proxyStatusOk": "● 成功",
@@ -277,7 +427,16 @@
   "proxyStatusFailDetail": "● 失败 · {error}",
   "proxyStatusUntested": "-",
   "proxyBatchTestSummary": "测试完成：成功 {ok} 个，失败 {fail} 个",
-  "@proxyBatchTestSummary": {"placeholders": {"ok": {"type": "int"}, "fail": {"type": "int"}}},
+  "@proxyBatchTestSummary": {
+    "placeholders": {
+      "ok": {
+        "type": "int"
+      },
+      "fail": {
+        "type": "int"
+      }
+    }
+  },
   "proxyRemarkLabel": "备注（可选）",
   "proxyRemarkPlaceholder": "请输入备注",
   "proxyCheckDup": "校验重复项",
@@ -291,6 +450,10 @@
   "envProxyLabel": "代理IP",
   "envProxyEmptyHint": "请先在「代理」页添加代理",
   "envGroupSelectLabel": "选择分组",
+  "envAccountLabel": "绑定账号",
+  "envAccountUnbound": "不绑定账号",
+  "envAccountEmptyHint": "暂无账号，请先在「账号管理」添加",
+  "envAccountBound": "账号：{name}",
   "envGroupEmptyHint": "可在「分组管理」创建分组",
   "envTimezoneLabel": "时区",
   "envLangLabel": "语言",
@@ -341,14 +504,52 @@
   "groupSortHint": "说明：请输入数字，数字越小排序越靠前",
   "groupOwnerLabel": "归属用户 *",
   "groupOwnerHint": "分组归属当前租户账号，不同租户的数据互相隔离。",
+  "envDetailTitle": "窗口详情",
+  "envDetailWindowSection": "窗口信息",
+  "envDetailProfileDir": "配置目录",
+  "envDetailNoAccount": "未绑定账号",
+  "accountDialogAdd": "添加账号",
+  "accountDialogEdit": "编辑账号",
+  "accountTypeLabel": "账号类型",
+  "accountTypeOther": "其他",
+  "accountUsernameLabel": "用户名",
+  "accountUsernamePlaceholder": "请输入平台用户名",
+  "accountPasswordLabel": "密码",
+  "accountPasswordPlaceholder": "请输入密码",
+  "accountEmailLabel": "邮箱",
+  "accountEmailPlaceholder": "请输入邮箱地址",
+  "accountPhoneLabel": "手机号",
+  "accountPhonePlaceholder": "请输入手机号",
+  "accountPlatformUIDLabel": "平台UID",
+  "accountPlatformUIDPlaceholder": "请输入平台唯一ID",
+  "accountHomepageLabel": "主页URL",
+  "accountHomepagePlaceholder": "请输入账号主页URL",
+  "accountTwoFALabel": "2FA密钥",
+  "accountTwoFAPlaceholder": "请输入2FA验证密钥",
+  "accountRecoveryEmailLabel": "恢复邮箱",
+  "accountRecoveryEmailPlaceholder": "请输入恢复邮箱",
+  "accountRemarkLabel": "备注",
+  "accountRemarkPlaceholder": "请输入备注信息",
+  "accountErrType": "请选择账号类型（不超过 64 个字符）",
+  "accountErrTooLong": "内容过长，请检查输入",
   "deleteTitle": "确认删除",
   "deleteConfirm": "确认删除",
   "deleteEnvCli": "将删除环境「{name}」、服务端记录和本地 profile 目录，不可恢复。",
   "deleteEnvApi": "将删除环境「{name}」及其本地浏览器配置，不可恢复。",
   "deleteProxy": "将删除代理「{name}」，已绑定该代理的环境会自动解绑。",
   "deleteGroupWithWindows": "将删除分组「{name}」，该分组下的 {count} 个窗口会变为未分组，不可恢复。",
-  "@deleteGroupWithWindows": {"placeholders": {"name": {"type": "String"}, "count": {"type": "int"}}},
+  "@deleteGroupWithWindows": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "deleteGroup": "将删除分组「{name}」，不可恢复。",
+  "deleteAccount": "将删除账号「{name}」，不可恢复。",
   "errServerRequired": "请填写服务器地址",
   "errServerScheme": "服务器地址需以 http:// 或 https:// 开头",
   "errServerSpaces": "服务器地址不能包含空白字符",
@@ -357,14 +558,25 @@
   "toastLoadProxiesFailed": "加载代理失败：{error}",
   "toastLoadEnvsFailed": "加载环境失败：{error}",
   "toastLoadGroupsFailed": "加载分组失败：{error}",
+  "toastLoadAccountsFailed": "加载账号失败：{error}",
   "ysCliReady": "命令行模式就绪 · {base}",
   "ysNotConnectedErr": "YSBrowser 未连接：{error}",
   "ysReadEnvFailed": "读取 YSBrowser 环境失败：{error}",
   "ysConnected": "YSBrowser {version} 已连接 · 运行中 {running}",
-  "@ysConnected": {"placeholders": {"version": {"type": "String"}, "running": {"type": "int"}}},
+  "@ysConnected": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "running": {
+        "type": "int"
+      }
+    }
+  },
   "toastApiEditUnsupported": "Local API 模式暂不支持编辑环境",
   "toastEnvRunningCannotEdit": "环境运行中，请先关闭后再编辑",
   "errEnvNameRequired": "请填写配置名称",
+  "errEnvAccountInvalid": "请选择有效的账号",
   "errEnvNameTooLong": "配置名称不能超过 64 个字符",
   "errEnvGroupRequiredApi": "请选择分组（需要先在 YSBrowser 中创建分组）",
   "errProxyRequired": "请选择代理（需要先添加代理）",
@@ -405,9 +617,17 @@
   "groupErrSort": "排序需为 -999999 到 999999 之间的整数",
   "toastGroupUpdated": "分组已更新",
   "toastGroupAdded": "分组已添加",
+  "toastAccountUpdated": "账号已更新",
+  "toastAccountAdded": "账号已添加",
   "groupCopySuffix": " 副本",
   "groupCopySuffixN": " 副本{count}",
-  "@groupCopySuffixN": {"placeholders": {"count": {"type": "int"}}},
+  "@groupCopySuffixN": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "toastCopyGroupFailed": "复制分组失败：{error}",
   "toastGroupCopied": "已复制分组：{name}",
   "toastDeleteFailed": "删除失败：{error}",
@@ -415,6 +635,7 @@
   "toastEnvDeletedDirFailed": "环境已删除：{name}（本地目录清理失败：{error}）",
   "toastEnvDeletedCleaned": "环境已删除：{name}（已清理本地配置目录）",
   "toastGroupDeleted": "分组已删除：{name}",
+  "toastAccountDeleted": "账号已删除：{name}",
   "toastProxyDeleted": "代理已删除：{name}",
   "runtimeNoExe": "请先在「设置」中填写 YSbrowser 可执行文件路径",
   "runtimeNoProfileDir": "该环境缺少 profile 目录，无法启动",
@@ -435,12 +656,24 @@
   "cliProxyAddrInvalid": "代理地址无效：{error}",
   "cliProxyConnectFailed": "无法通过代理访问网络：{error}",
   "cliProxyHTTPStatus": "出口 IP 查询返回 HTTP {status}",
-  "@cliProxyHTTPStatus": {"placeholders": {"status": {"type": "int"}}},
+  "@cliProxyHTTPStatus": {
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
   "cliProxyParseFailed": "出口 IP 响应无法解析：{error}",
   "cliProxyQueryFailed": "查询失败",
   "cliProxyNoIP": "出口 IP 响应缺少 IP",
   "clientHTTPStatus": "服务器返回 HTTP {status}",
-  "@clientHTTPStatus": {"placeholders": {"status": {"type": "int"}}},
+  "@clientHTTPStatus": {
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
   "clientConnectFailed": "无法连接服务器 {url}: {error}",
   "clientParseFailed": "响应无法解析：{error}"
 }

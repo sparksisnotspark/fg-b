@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -364,6 +365,7 @@ func (a *App) mainView(c *ui.Context) {
 					ui.Show(func() bool { return a.tab.Get() == 3 }, func() { a.homeView(c) })
 					ui.Show(func() bool { return a.tab.Get() == 0 }, func() { a.envsView(c) })
 					ui.Show(func() bool { return a.tab.Get() == 4 }, func() { a.groupsView(c) })
+					ui.Show(func() bool { return a.tab.Get() == 5 }, func() { a.accountsView(c) })
 					ui.Show(func() bool { return a.tab.Get() == 1 }, func() { a.proxiesView(c) })
 					ui.Show(func() bool { return a.tab.Get() == 2 }, func() { a.settingsView(c) })
 				})
@@ -384,6 +386,7 @@ func (a *App) sidebarView(c *ui.Context) {
 		a.navItem(locales.NavHome(), icHome, 3, nil)
 		a.navItem(locales.NavEnvs(), icWindow, 0, func() string { return strconv.Itoa(len(a.envs.Get())) })
 		a.navItem(locales.NavGroups(), icFolder, 4, func() string { return strconv.Itoa(len(a.appGroups.Get())) })
+		a.navItem(locales.NavAccounts(), icUsers, 5, func() string { return strconv.Itoa(len(a.accounts.Get())) })
 		a.navItem(locales.NavProxies(), icGlobe, 1, func() string { return strconv.Itoa(len(a.proxies.Get())) })
 
 		ui.Text(locales.NavSectionOther()).Style(s.Of(s.FontSize(11), s.TextColor(colMuted), s.PaddingLeft(12), s.PaddingTop(12), s.PaddingBottom(4)))
@@ -462,6 +465,8 @@ func (a *App) topBarView(c *ui.Context) {
 				return locales.NavEnvs()
 			case 4:
 				return locales.NavGroups()
+			case 5:
+				return locales.NavAccounts()
 			case 1:
 				return locales.NavProxies()
 			case 2:
@@ -875,10 +880,29 @@ func (a *App) envRowView(c *ui.Context, r envRow) {
 	ui.Row().Style(rowStyle, s.Hover(s.Background(colHoverBg))).Children(func() {
 		ui.Checkbox(a.envCheckSignal(r.RecordID), "").Label(locales.EnvSelectRow(r.ProfileName))
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-			ui.Text(r.ProfileName).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.MaxLines(1))
+			ui.Row().Style(
+				s.Width(s.Fill), s.MinWidth(0), s.Gap(4), s.Align(s.Center),
+				s.Cursor(s.CursorPointer), s.Hover(s.Background(colPrimarySoft)),
+			).OnClick(func() { a.openEnvDetail(r) }).Children(func() {
+				ui.Text(r.ProfileName).Style(s.Of(
+					s.Grow(1), s.MinWidth(0), s.FontSize(13), s.FontWeight(s.Semibold),
+					s.TextColor(colPrimary), s.MaxLines(1), s.Cursor(s.CursorPointer),
+					s.Hover(s.Underline(true)),
+				))
+			})
 			ui.Text(r.ProfileID).Style(s.Of(s.FontSize(11), s.TextColor(colMuted), s.MaxLines(1)))
 			ui.Show(func() bool { return r.ProfileDir != "" }, func() {
 				ui.Text(locales.EnvFolder(r.ProfileDir)).Style(s.Of(s.FontSize(11), s.TextColor(colMuted), s.MaxLines(1)))
+			})
+			ui.Show(func() bool { return len(a.envAccountLabels(r.AccountIDs)) > 0 }, func() {
+				ui.Row().Style(
+					s.Width(s.Fill), s.MinWidth(0), s.Gap(4), s.Align(s.Center),
+					s.Cursor(s.CursorPointer), s.Hover(s.Background(colPrimarySoft)),
+				).OnClick(func() { a.openEnvDetail(r) }).Children(func() {
+					ui.Text(func() string {
+						return locales.EnvAccountBound(strings.Join(a.envAccountLabels(r.AccountIDs), ", "))
+					}).Style(s.Of(s.Grow(1), s.MinWidth(0), s.FontSize(11), s.TextColor(colPrimary), s.FontWeight(s.Semibold), s.MaxLines(1)))
+				})
 			})
 		})
 
@@ -1038,6 +1062,79 @@ func (a *App) groupRowView(c *ui.Context, g apitypes.Group) {
 			ui.Button(locales.ActionEdit()).Style(linkBtnStyle).OnClick(func() { a.openEditGroupDialog(g) })
 			ui.Button(locales.ActionDuplicate()).Style(linkBtnStyle).Disabled(func() bool { return a.busy.Get() }).OnClick(func() { a.duplicateGroup(c, g) })
 			ui.Button(locales.ActionDelete()).Style(dangerBtnStyle).OnClick(func() { a.askDeleteGroup(g) })
+		})
+	})
+}
+
+func (a *App) accountsView(c *ui.Context) {
+	ui.Column().Style(pagePaneStyle).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			ui.PrimaryButton(locales.AccountsAdd()).Style(primaryBtnStyle).Disabled(func() bool { return a.busy.Get() }).OnClick(func() {
+				a.openNewAccountDialog()
+			})
+			ui.Button(locales.CommonRefresh()).Style(ghostBtnStyle).Disabled(func() bool { return a.busy.Get() }).OnClick(func() {
+				a.refreshData(c)
+			})
+			ui.Spacer()
+			ui.SearchField(a.accountQuery).Placeholder(locales.AccountSearchPlaceholder()).Label(locales.AccountSearchLabel()).Style(s.Width(260))
+			ui.Text(func() string {
+				return locales.AccountsCount(len(a.visibleAccounts.Get()))
+			}).Style(mutedStyle)
+		})
+
+		a.accountTableHeader()
+
+		ui.Show(func() bool { return len(a.visibleAccounts.Get()) == 0 }, func() {
+			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
+				ui.Icon(icUsers).Style(s.FontSize(30), s.TextColor(s.Hex("#C4D4EE")))
+				ui.Text(func() string {
+					if strings.TrimSpace(a.accountQuery.Get()) != "" {
+						return locales.AccountsNoMatch()
+					}
+					return locales.AccountsEmpty()
+				}).Style(mutedStyle)
+			})
+		})
+
+		ui.Show(func() bool { return len(a.visibleAccounts.Get()) > 0 }, func() {
+			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+				ui.For(a.visibleAccounts, func(ac apitypes.Account) int64 { return ac.ID }, func(ac apitypes.Account) {
+					a.accountRowView(ac)
+				})
+			})
+		})
+	})
+}
+
+func (a *App) accountTableHeader() {
+	ui.Row().Style(tableHeaderStyle).Children(func() {
+		ui.Text(locales.ColAccountType()).Style(s.Of(s.Width(90), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold)))
+		ui.Text(locales.ColAccountUsername()).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
+		ui.Text(locales.ColAccountEmail()).Style(s.Of(s.Width(140), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold)))
+		ui.Text(locales.ColAccountPhone()).Style(s.Of(s.Width(110), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold)))
+		ui.Text(locales.ColAccountPlatformUID()).Style(s.Of(s.Width(100), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold)))
+		ui.Text(locales.ColAccountRemark()).Style(s.Of(s.Width(120), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold)))
+		ui.Text(locales.ColActions()).Style(s.Of(s.Width(110), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold)))
+	})
+}
+
+func (a *App) accountRowView(ac apitypes.Account) {
+	orDash := func(v string) string {
+		if strings.TrimSpace(v) == "" {
+			return "-"
+		}
+		return v
+	}
+	ui.Row().Style(rowStyle, s.Hover(s.Background(colHoverBg))).Children(func() {
+		ui.Text(ac.AccountType).Style(s.Of(s.Width(90), s.FontSize(12), s.TextColor(colPrimary), s.FontWeight(s.Semibold), s.MaxLines(1)))
+		ui.Text(orDash(ac.Username)).Style(s.Of(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.FontWeight(s.Semibold), s.MaxLines(1)))
+		ui.Text(orDash(ac.Email)).Style(s.Of(s.Width(140), s.FontSize(12), s.TextColor(colMuted), s.MaxLines(1)))
+		ui.Text(orDash(ac.Phone)).Style(s.Of(s.Width(110), s.FontSize(12), s.TextColor(colMuted), s.MaxLines(1)))
+		ui.Text(orDash(ac.PlatformUID)).Style(s.Of(s.Width(100), s.FontSize(12), s.TextColor(colMuted), s.MaxLines(1)))
+		ui.Text(orDash(ac.Remark)).Style(s.Of(s.Width(120), s.FontSize(12), s.TextColor(colMuted), s.MaxLines(1)))
+		ui.Row().Style(s.Width(110), s.Gap(2), s.Align(s.Center)).Children(func() {
+			ui.Button(locales.ActionEdit()).Style(linkBtnStyle).OnClick(func() { a.openEditAccountDialog(ac) })
+			ui.Button(locales.ActionDelete()).Style(dangerBtnStyle).OnClick(func() { a.askDeleteAccount(ac) })
 		})
 	})
 }
@@ -1406,7 +1503,14 @@ func (a *App) envDialogBasicTab() {
 			})
 		})
 		ui.Show(func() bool { return a.modeIndex.Get() == 0 }, func() {
-			selectField(locales.EnvGroupSelectLabel(), a.envGroup, a.groupOpts, locales.EnvGroupEmptyHint(), a.groupOptionLabel)
+			ui.Row().Style(s.Gap(12), s.Width(s.Fill)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+					selectField(locales.EnvGroupSelectLabel(), a.envGroup, a.groupOpts, locales.EnvGroupEmptyHint(), a.groupOptionLabel)
+				})
+				ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+					a.envAccountMultiSelectField()
+				})
+			})
 		}, func() {
 			selectField(locales.EnvGroupApiLabel(), a.envGroup, a.groupOpts, locales.EnvGroupApiHint(), a.groupOptionLabel)
 			ui.Row().Style(s.Gap(12), s.Width(s.Fill)).Children(func() {
@@ -1514,6 +1618,88 @@ func (a *App) envDialogAdvancedTab() {
 		}, func() {
 			ui.Text(locales.EnvBillingNote()).Style(s.Of(s.FontSize(12), s.TextColor(colWarning)))
 		})
+	})
+}
+
+// envAccountMultiSelectField is a multi-select dropdown over the tenant's
+// platform accounts, styled like the other form fields in the env dialog.
+func (a *App) envAccountMultiSelectField() {
+	ui.Column().Style(s.Gap(4), s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+		ui.Text(locales.EnvAccountLabel()).Style(labelStyle)
+		sel := ui.SelectBaseMultiple(a.envAccounts)
+		sel.Trigger.Label(locales.EnvAccountLabel()).Style(
+			s.Width(s.Fill), s.MinWidth(0), s.Padding(9, 10), s.Radius(8),
+			s.BorderWidth(1), s.BorderColor(colBorder), s.Background(colWhite),
+			s.Cursor(s.CursorPointer), s.Hover(s.BorderColor(colPrimary)),
+		).Children(func() {
+			ui.Text(func() string { return a.envAccountSelectionText() }).Style(
+				s.Grow(1), s.MinWidth(0), s.FontSize(13), s.MaxLines(1),
+				s.Dynamic(func() s.Attr {
+					if len(a.envAccounts.Get()) == 0 {
+						return s.TextColor(colMuted)
+					}
+					return s.TextColor(colText)
+				}),
+			)
+			ui.Text("▾").Style(s.FontSize(11), s.TextColor(colMuted), s.NoShrink(true))
+		})
+		sel.Popup(func(panel ui.Element) {
+			panel.Style(
+				s.MinWidth(240), s.MaxWidth(360), s.Padding(4), s.Radius(8),
+				s.Background(colWhite), s.BorderWidth(1), s.BorderColor(colBorder),
+			)
+			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				ui.Show(func() bool { return len(a.accounts.Get()) == 0 }, func() {
+					ui.Text(locales.EnvAccountEmptyHint()).Style(s.Of(s.FontSize(12), s.TextColor(colMuted), s.Padding(6, 8)))
+				})
+				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(240)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+						ui.For(a.accounts, func(ac apitypes.Account) int64 { return ac.ID }, func(ac apitypes.Account) {
+							v := strconv.FormatInt(ac.ID, 10)
+							label := accountBindingLabel(ac.AccountType, accountDisplayName(ac))
+							item := sel.Item(v)
+							item.Label(label).Style(
+								s.Width(s.Fill), s.Padding(7, 8), s.Radius(6), s.Gap(6), s.Align(s.Center),
+								s.Cursor(s.CursorPointer), s.Hover(s.Background(colHoverBg)),
+							).Children(func() {
+								ui.Text(func() string {
+									if slices.Contains(a.envAccounts.Get(), v) {
+										return "✓"
+									}
+									return ""
+								}).Style(s.Width(12), s.FontSize(12), s.TextColor(colPrimary), s.NoShrink(true))
+								ui.Text(label).Style(s.FontSize(13), s.TextColor(colText), s.MaxLines(1))
+							})
+						})
+					})
+				})
+			})
+		})
+	})
+}
+
+// accountDetailRow renders a read-only label/value row in the account details
+// dialog.
+func accountDetailRow(label, value string) {
+	if strings.TrimSpace(value) == "" {
+		value = "-"
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Start)).Children(func() {
+		ui.Text(label).Style(s.Of(s.Width(90), s.NoShrink(true), s.FontSize(12), s.TextColor(colMuted)))
+		ui.Text(value).Style(s.Of(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.TextColor(colText)))
+	})
+}
+
+// accountFormField renders one labeled input row of the account dialog,
+// matching the label-left / input-right layout.
+func (a *App) accountFormField(label string, sig *ui.Signal[string], placeholder string, password bool) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+		ui.Text(label).Style(s.Of(s.Width(90), s.NoShrink(true), s.FontSize(13), s.TextColor(colText)))
+		input := ui.TextInput(sig).Placeholder(placeholder)
+		if password {
+			input = input.Password(true)
+		}
+		input.Label(label).Style(s.Grow(1), s.MinWidth(0))
 	})
 }
 
@@ -1715,6 +1901,144 @@ func (a *App) dialogs(c *ui.Context) {
 		})
 	})
 
+	ui.Dialog(a.showAccountDialog, func(panel ui.Element) {
+		panel.Style(s.Width(660), s.MaxWidth(660), s.Height(650), s.Padding(0), s.BorderWidth(0), s.Background(colWhite))
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(0)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Padding(14, 20), s.Align(s.Center)).Children(func() {
+				ui.Text(a.accountDialogTitle).Style(s.FontSize(16), s.FontWeight(s.Bold))
+				ui.Spacer()
+				ui.Button("×").Style(linkBtnStyle).OnClick(func() { a.showAccountDialog.Set(false) })
+			})
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(colBorder))
+			ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(14, 20), s.Align(s.Start)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(13), s.Align(s.Start)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+						ui.Text(locales.AccountTypeLabel()).Style(s.Of(s.Width(90), s.NoShrink(true), s.FontSize(13), s.TextColor(colText)))
+						ui.SelectNamed(a.acType, a.accountTypeOptionValues(), a.accountTypeOptionLabel).
+							Label(locales.AccountTypeLabel()).Style(s.Grow(1), s.MinWidth(0))
+					})
+					a.accountFormField(locales.AccountUsernameLabel(), a.acUsername, locales.AccountUsernamePlaceholder(), false)
+					a.accountFormField(locales.AccountPasswordLabel(), a.acPassword, locales.AccountPasswordPlaceholder(), true)
+					a.accountFormField(locales.AccountEmailLabel(), a.acEmail, locales.AccountEmailPlaceholder(), false)
+					a.accountFormField(locales.AccountPhoneLabel(), a.acPhone, locales.AccountPhonePlaceholder(), false)
+					a.accountFormField(locales.AccountPlatformUIDLabel(), a.acPlatformUID, locales.AccountPlatformUIDPlaceholder(), false)
+					a.accountFormField(locales.AccountHomepageLabel(), a.acHomepage, locales.AccountHomepagePlaceholder(), false)
+					a.accountFormField(locales.AccountTwoFALabel(), a.acTwoFA, locales.AccountTwoFAPlaceholder(), false)
+					a.accountFormField(locales.AccountRecoveryEmailLabel(), a.acRecoveryEmail, locales.AccountRecoveryEmailPlaceholder(), false)
+					ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Start)).Children(func() {
+						ui.Text(locales.AccountRemarkLabel()).Style(s.Of(s.Width(90), s.NoShrink(true), s.FontSize(13), s.TextColor(colText), s.PaddingTop(7)))
+						ui.TextArea(a.acRemark).Placeholder(locales.AccountRemarkPlaceholder()).Lines(3, 5).
+							Label(locales.AccountRemarkLabel()).Style(s.Grow(1), s.MinWidth(0))
+					})
+				})
+			})
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(colBorder))
+			ui.Column().Style(s.Width(s.Fill), s.Padding(12, 20), s.Gap(8)).Children(func() {
+				errorText(a.accountError)
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Justify(s.End)).Children(func() {
+					ui.Button(locales.CommonCancel()).Style(ghostBtnStyle).OnClick(func() { a.showAccountDialog.Set(false) })
+					ui.PrimaryButton(locales.CommonConfirm()).Style(primaryBtnStyle).Disabled(func() bool { return a.busy.Get() }).OnClick(func() {
+						a.saveAccount(c)
+					})
+				})
+			})
+		})
+	})
+
+	ui.Dialog(a.showEnvDetail, func(panel ui.Element) {
+		panel.Style(s.Width(640), s.MaxWidth(640), s.Height(620), s.Padding(0), s.BorderWidth(0), s.Background(colWhite))
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(0)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Padding(14, 20), s.Align(s.Center)).Children(func() {
+				ui.Text(locales.EnvDetailTitle()).Style(s.FontSize(16), s.FontWeight(s.Bold))
+				ui.Spacer()
+				ui.Button("×").Style(linkBtnStyle).OnClick(func() { a.showEnvDetail.Set(false) })
+			})
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(colBorder))
+			ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(14, 20)).Children(func() {
+				r := a.envDetailRow.Peek()
+				if r == nil {
+					return
+				}
+				detailAccounts := make([]apitypes.Account, 0, len(r.AccountIDs))
+				for _, id := range r.AccountIDs {
+					if ac, ok := a.accountByID(id); ok {
+						detailAccounts = append(detailAccounts, ac)
+					}
+				}
+				ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+					ui.Text(locales.EnvDetailWindowSection()).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colText))
+					ui.Column().Style(dialogCardStyle, s.Gap(8)).Children(func() {
+						accountDetailRow(locales.EnvNameLabel(), r.ProfileName)
+						accountDetailRow(locales.ColStatus(), func() string {
+							if r.Status == 1 {
+								return locales.EnvRunning()
+							}
+							return locales.EnvStopped()
+						}())
+						accountDetailRow(locales.ColGroup(), func() string {
+							if r.GroupName != "" {
+								return r.GroupName
+							}
+							return locales.EnvUngrouped()
+						}())
+						accountDetailRow(locales.ColProxy(), r.ProxyName)
+						accountDetailRow("Profile ID", r.ProfileID)
+						accountDetailRow(locales.EnvDetailProfileDir(), r.ProfileDir)
+						accountDetailRow(locales.EnvChromeVersionLabel(), r.BrowserVersion)
+						accountDetailRow(locales.EnvPlatformVersionLabel(), r.PlatformVersion)
+						accountDetailRow(locales.EnvOsLabel(), osLabel(r.OSName, r.OSVersion))
+						accountDetailRow(locales.EnvFPSeedLabel(), r.FPSeed)
+						accountDetailRow(locales.EnvTimezoneLabel(), r.Timezone)
+						accountDetailRow(locales.EnvLangLabel(), r.Lang)
+						accountDetailRow("Accept-Language", r.AcceptLang)
+						accountDetailRow(locales.EnvTabsLabel(), r.Tabs)
+						accountDetailRow(locales.EnvExtraArgsLabel(), r.ExtraArgs)
+						accountDetailRow(locales.ColLastIP(), r.LastIP)
+					})
+					ui.Text(locales.EnvAccountLabel()).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colText))
+					ui.Show(func() bool { return len(detailAccounts) == 0 }, func() {
+						ui.Text(locales.EnvDetailNoAccount()).Style(mutedStyle)
+					})
+					ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+						ui.For(detailAccounts, func(ac apitypes.Account) int64 { return ac.ID }, func(ac apitypes.Account) {
+							ui.Column().Style(dialogCardStyle, s.Gap(8)).Children(func() {
+								ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+									ui.Icon(icUsers).Style(s.FontSize(15), s.TextColor(colPrimary))
+									ui.Text(accountBindingLabel(ac.AccountType, accountDisplayName(ac))).
+										Style(s.Of(s.Grow(1), s.MinWidth(0), s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(colText), s.MaxLines(1)))
+								})
+								accountDetailRow(locales.AccountTypeLabel(), ac.AccountType)
+								accountDetailRow(locales.AccountUsernameLabel(), ac.Username)
+								accountDetailRow(locales.AccountPasswordLabel(), ac.Password)
+								accountDetailRow(locales.AccountEmailLabel(), ac.Email)
+								accountDetailRow(locales.AccountPhoneLabel(), ac.Phone)
+								accountDetailRow(locales.AccountPlatformUIDLabel(), ac.PlatformUID)
+								accountDetailRow(locales.AccountHomepageLabel(), ac.HomepageURL)
+								accountDetailRow(locales.AccountTwoFALabel(), ac.TwoFASecret)
+								accountDetailRow(locales.AccountRecoveryEmailLabel(), ac.RecoveryEmail)
+								accountDetailRow(locales.AccountRemarkLabel(), ac.Remark)
+							})
+						})
+					})
+				})
+			})
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(colBorder))
+			ui.Row().Style(s.Width(s.Fill), s.Padding(12, 20), s.Gap(8), s.Align(s.Center), s.Justify(s.End)).Children(func() {
+				r := a.envDetailRow.Peek()
+				ui.Show(func() bool { return r != nil && (r.Mode == "cli" || a.modeIndex.Get() == 0) }, func() {
+					ui.Button(locales.ActionEdit()).Style(ghostBtnStyle).OnClick(func() {
+						if r == nil {
+							return
+						}
+						a.showEnvDetail.Set(false)
+						a.openEditEnvDialog(c, *r)
+					})
+				})
+				ui.Button(locales.CommonClose()).Style(ghostBtnStyle).OnClick(func() { a.showEnvDetail.Set(false) })
+			})
+		})
+	})
+
 	ui.Dialog(a.showDeleteDialog, func(panel ui.Element) {
 		panel.Style(s.Width(420))
 		ui.Column().Style(s.Gap(12)).Children(func() {
@@ -1733,6 +2057,8 @@ func (a *App) dialogs(c *ui.Context) {
 					return locales.DeleteEnvBatchApi(len(a.deleteTarget.envs))
 				case "proxy":
 					return locales.DeleteProxy(a.deleteTarget.proxy.Name)
+				case "account":
+					return locales.DeleteAccount(accountDisplayName(a.deleteTarget.account))
 				case "group":
 					if n := a.deleteTarget.group.WindowCount; n > 0 {
 						return locales.DeleteGroupWithWindows(a.deleteTarget.group.Name, n)

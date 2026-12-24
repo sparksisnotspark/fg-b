@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,6 +39,14 @@ var envTimezoneOptions = []string{
 
 var envLangOptions = []string{"zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR", "de-DE", "fr-FR"}
 
+// accountTypeOptions are the platforms offered by the account dialog. "Other"
+// is displayed through accountTypeOptionLabel in the active language.
+var accountTypeOptions = []string{
+	"Twitter", "Facebook", "Instagram", "TikTok", "YouTube", "Telegram",
+	"Discord", "Reddit", "LinkedIn", "Gmail", "Outlook", "GitHub",
+	"Amazon", "Shopee", "eBay", "PayPal", "Other",
+}
+
 // envChromeVersionOptions are versions the "random fingerprint" button picks
 // from for --chrome-version; empty/other values stay editable in the field.
 var envChromeVersionOptions = []string{"140", "141", "142", "143", "144", "145", "146", "147", "148", "149", "150", "151", "152", "153", "154"}
@@ -61,6 +70,7 @@ type envRow struct {
 	ProxyConfig     string
 	ProxyID         *int64
 	ProxyName       string
+	AccountIDs      []int64
 	Status          int
 	LastIP          string
 	ProfileDir      string
@@ -69,6 +79,12 @@ type envRow struct {
 	Lang            string
 	AcceptLang      string
 	ExtraArgs       string
+}
+
+// envRowsEqual compares rows including the slice fields that make envRow
+// non-comparable.
+func envRowsEqual(a, b []envRow) bool {
+	return reflect.DeepEqual(a, b)
 }
 
 // ungroupedLabel is the stable option value for "no group" in the env dialog;
@@ -86,11 +102,12 @@ const (
 )
 
 type deleteTarget struct {
-	kind  string // "env" | "env-batch" | "proxy" | "group"
-	env   envRow
-	envs  []envRow
-	proxy apitypes.Proxy
-	group apitypes.Group
+	kind    string // "env" | "env-batch" | "proxy" | "group" | "account"
+	env     envRow
+	envs    []envRow
+	proxy   apitypes.Proxy
+	group   apitypes.Group
+	account apitypes.Account
 }
 
 type App struct {
@@ -165,6 +182,9 @@ type App struct {
 	proxyTestStates    map[int64]*ui.Signal[proxyTestState]
 	groupQuery         *ui.Signal[string]
 	visibleGroups      *ui.Memo[[]apitypes.Group]
+	accounts           *ui.Signal[[]apitypes.Account]
+	accountQuery       *ui.Signal[string]
+	visibleAccounts    *ui.Memo[[]apitypes.Account]
 
 	// environment dialog
 	showEnvDialog      *ui.Signal[bool]
@@ -178,6 +198,7 @@ type App struct {
 	envName            *ui.Signal[string]
 	envGroup           *ui.Signal[string]
 	envProxy           *ui.Signal[string]
+	envAccounts        *ui.Signal[[]string]
 	envVersion         *ui.Signal[string]
 	envChromeVersion   *ui.Signal[string]
 	envPlatformVersion *ui.Signal[string]
@@ -222,6 +243,24 @@ type App struct {
 	gSort            *ui.Signal[string]
 	gOwner           *ui.Signal[string]
 	groupError       *ui.Signal[string]
+
+	// account dialog
+	showAccountDialog  *ui.Signal[bool]
+	accountDialogTitle *ui.Signal[string]
+	editingAccountID   int64
+	acType             *ui.Signal[string]
+	acUsername         *ui.Signal[string]
+	acPassword         *ui.Signal[string]
+	acEmail            *ui.Signal[string]
+	acPhone            *ui.Signal[string]
+	acPlatformUID      *ui.Signal[string]
+	acHomepage         *ui.Signal[string]
+	acTwoFA            *ui.Signal[string]
+	acRecoveryEmail    *ui.Signal[string]
+	acRemark           *ui.Signal[string]
+	accountError       *ui.Signal[string]
+	showEnvDetail      *ui.Signal[bool]
+	envDetailRow       *ui.Signal[*envRow]
 
 	// delete confirmation
 	showDeleteDialog *ui.Signal[bool]
@@ -301,6 +340,8 @@ func NewApp() *App {
 		proxySelectAll:  ui.NewSignal(ui.CheckOff),
 		proxyTestStates: make(map[int64]*ui.Signal[proxyTestState]),
 		groupQuery:      ui.NewSignal(""),
+		accounts:        ui.NewSignalFunc([]apitypes.Account{}, nil),
+		accountQuery:    ui.NewSignal(""),
 
 		showEnvDialog:      ui.NewSignal(false),
 		envDialogTitle:     ui.NewSignal(""),
@@ -310,6 +351,7 @@ func NewApp() *App {
 		envName:            ui.NewSignal(""),
 		envGroup:           ui.NewSignal(""),
 		envProxy:           ui.NewSignal(""),
+		envAccounts:        ui.NewSignalFunc([]string{}, slices.Equal[[]string]),
 		envVersion:         ui.NewSignal("139"),
 		envChromeVersion:   ui.NewSignal(""),
 		envPlatformVersion: ui.NewSignal(""),
@@ -349,6 +391,22 @@ func NewApp() *App {
 		gSort:            ui.NewSignal("0"),
 		gOwner:           ui.NewSignal(""),
 		groupError:       ui.NewSignal(""),
+
+		showAccountDialog:  ui.NewSignal(false),
+		accountDialogTitle: ui.NewSignal(""),
+		acType:             ui.NewSignal("Twitter"),
+		acUsername:         ui.NewSignal(""),
+		acPassword:         ui.NewSignal(""),
+		acEmail:            ui.NewSignal(""),
+		acPhone:            ui.NewSignal(""),
+		acPlatformUID:      ui.NewSignal(""),
+		acHomepage:         ui.NewSignal(""),
+		acTwoFA:            ui.NewSignal(""),
+		acRecoveryEmail:    ui.NewSignal(""),
+		acRemark:           ui.NewSignal(""),
+		accountError:       ui.NewSignal(""),
+		showEnvDetail:      ui.NewSignal(false),
+		envDetailRow:       ui.NewSignal[*envRow](nil),
 
 		showDeleteDialog: ui.NewSignal(false),
 
@@ -393,7 +451,7 @@ func NewApp() *App {
 				hay := strings.ToLower(strings.Join([]string{
 					r.ProfileName, r.ProfileID, r.ProxyName, r.FPSeed, r.Timezone, r.Lang,
 					r.LastIP, r.ProfileDir, r.Tabs, r.GroupName,
-				}, " "))
+				}, " ") + " " + strings.Join(a.envAccountLabels(r.AccountIDs), " "))
 				if !strings.Contains(hay, q) {
 					continue
 				}
@@ -401,7 +459,7 @@ func NewApp() *App {
 			out = append(out, r)
 		}
 		return out
-	}, slices.Equal[[]envRow])
+	}, envRowsEqual)
 	a.visibleProxies = ui.NewMemoFunc(func() []apitypes.Proxy {
 		ps := a.proxies.Get()
 		q := strings.ToLower(strings.TrimSpace(a.proxyQuery.Get()))
@@ -433,6 +491,24 @@ func NewApp() *App {
 		}
 		return out
 	}, slices.Equal[[]apitypes.Group])
+	a.visibleAccounts = ui.NewMemoFunc(func() []apitypes.Account {
+		as := a.accounts.Get()
+		q := strings.ToLower(strings.TrimSpace(a.accountQuery.Get()))
+		if q == "" {
+			return as
+		}
+		out := make([]apitypes.Account, 0, len(as))
+		for _, ac := range as {
+			hay := strings.ToLower(strings.Join([]string{
+				ac.AccountType, ac.Username, ac.Email, ac.Phone, ac.PlatformUID,
+				ac.HomepageURL, ac.RecoveryEmail, ac.Remark,
+			}, " "))
+			if strings.Contains(hay, q) {
+				out = append(out, ac)
+			}
+		}
+		return out
+	}, slices.Equal[[]apitypes.Account])
 	return a
 }
 
@@ -814,6 +890,8 @@ func (a *App) logout(c *ui.Context) {
 			a.appGroups.Set([]apitypes.Group{})
 			a.envGroupFilter.Set(envGroupFilterAll)
 			a.groupQuery.Set("")
+			a.accounts.Set([]apitypes.Account{})
+			a.accountQuery.Set("")
 			a.ysProxyOpts.Set([]string{})
 			a.ysOnline.Set(false)
 			a.ysMessage.Set("")
@@ -840,7 +918,8 @@ func envRowFromSaved(e apitypes.Environment, ye ys.Environment) envRow {
 		GroupID: e.GroupID, GroupName: e.GroupName, BrowserVersion: e.BrowserVersion,
 		PlatformVersion: e.PlatformVersion,
 		OSName:          e.OSName, OSVersion: e.OSVersion, Tabs: e.Tabs, ProxyConfig: ye.ProxyConfig,
-		ProxyID: e.ProxyID, ProxyName: e.ProxyName, Status: e.Status, LastIP: e.LastIP,
+		ProxyID: e.ProxyID, ProxyName: e.ProxyName, AccountIDs: e.AccountIDs,
+		Status: e.Status, LastIP: e.LastIP,
 		ProfileDir: e.ProfileDir, FPSeed: e.FPSeed, Timezone: e.Timezone, Lang: e.Lang,
 		AcceptLang: e.AcceptLang, ExtraArgs: e.ExtraArgs,
 	}
@@ -858,7 +937,8 @@ func envRowsFromRecords(records []apitypes.Environment) []envRow {
 			GroupID: e.GroupID, GroupName: e.GroupName, BrowserVersion: e.BrowserVersion,
 			PlatformVersion: e.PlatformVersion,
 			OSName:          e.OSName, OSVersion: e.OSVersion, Tabs: e.Tabs,
-			ProxyID: e.ProxyID, ProxyName: e.ProxyName, Status: e.Status, LastIP: e.LastIP,
+			ProxyID: e.ProxyID, ProxyName: e.ProxyName, AccountIDs: e.AccountIDs,
+			Status: e.Status, LastIP: e.LastIP,
 			ProfileDir: e.ProfileDir, FPSeed: e.FPSeed, Timezone: e.Timezone, Lang: e.Lang,
 			AcceptLang: e.AcceptLang, ExtraArgs: e.ExtraArgs,
 		})
@@ -892,6 +972,28 @@ func cliRowsFromRecords(records []apitypes.Environment, a *App) []envRow {
 		}
 	}
 	return rows
+}
+
+func (a *App) applyAccounts(accounts []apitypes.Account) {
+	if accounts == nil {
+		accounts = []apitypes.Account{}
+	}
+	a.accounts.Set(accounts)
+	if cur := a.envAccounts.Peek(); len(cur) > 0 {
+		valid := make(map[string]bool, len(accounts))
+		for _, ac := range accounts {
+			valid[strconv.FormatInt(ac.ID, 10)] = true
+		}
+		next := make([]string, 0, len(cur))
+		for _, v := range cur {
+			if valid[v] {
+				next = append(next, v)
+			}
+		}
+		if len(next) != len(cur) {
+			a.envAccounts.Set(next)
+		}
+	}
 }
 
 func (a *App) applyAppGroups(groups []apitypes.Group) {
@@ -1122,6 +1224,17 @@ func (a *App) refreshData(c *ui.Context) {
 			})
 			return
 		}
+		accounts, err := api.ListAccounts(ctx)
+		if err != nil {
+			msg := friendlyErr(err)
+			post(func() {
+				a.busy.Set(false)
+				a.applyProxies(proxies)
+				a.applyAppGroups(appGroups)
+				c.Toast(locales.ToastLoadAccountsFailed(msg))
+			})
+			return
+		}
 
 		if mode == "cli" {
 			rows := cliRowsFromRecords(serverEnvs, a)
@@ -1130,6 +1243,7 @@ func (a *App) refreshData(c *ui.Context) {
 				a.busy.Set(false)
 				a.applyProxies(proxies)
 				a.applyAppGroups(appGroups)
+				a.applyAccounts(accounts)
 				a.ysOnline.Set(ready)
 				if ready {
 					a.ysMessage.Set(locales.YsCliReady(filepath.Base(ysPath)))
@@ -1150,6 +1264,7 @@ func (a *App) refreshData(c *ui.Context) {
 				a.busy.Set(false)
 				a.applyProxies(proxies)
 				a.applyAppGroups(appGroups)
+				a.applyAccounts(accounts)
 				a.ysOnline.Set(false)
 				a.ysMessage.Set(locales.HomeYsNoKey())
 				a.ysEnvs = map[int64]ys.Environment{}
@@ -1184,6 +1299,7 @@ func (a *App) refreshData(c *ui.Context) {
 				a.busy.Set(false)
 				a.applyProxies(proxies)
 				a.applyAppGroups(appGroups)
+				a.applyAccounts(accounts)
 				a.ysOnline.Set(false)
 				a.ysMessage.Set(locales.YsNotConnectedErr(stErrText))
 				a.ysEnvs = map[int64]ys.Environment{}
@@ -1202,6 +1318,7 @@ func (a *App) refreshData(c *ui.Context) {
 				a.busy.Set(false)
 				a.applyProxies(proxies)
 				a.applyAppGroups(appGroups)
+				a.applyAccounts(accounts)
 				a.ysOnline.Set(false)
 				a.ysMessage.Set(locales.YsReadEnvFailed(listErrText))
 				a.ysEnvs = map[int64]ys.Environment{}
@@ -1249,6 +1366,9 @@ func (a *App) refreshData(c *ui.Context) {
 					ProxyName: proxyNameByID(proxies, proxyID), BrowserVersion: req.BrowserVersion,
 					OSName: req.OSName, OSVersion: req.OSVersion, Tabs: req.Tabs, Status: req.Status, LastIP: req.LastIP,
 				}
+				if hasRec {
+					saved.AccountIDs = rec.AccountIDs
+				}
 			}
 			rows = append(rows, envRowFromSaved(saved, ye))
 		}
@@ -1262,6 +1382,7 @@ func (a *App) refreshData(c *ui.Context) {
 			a.busy.Set(false)
 			a.applyProxies(proxies)
 			a.applyAppGroups(appGroups)
+			a.applyAccounts(accounts)
 			a.ysOnline.Set(true)
 			a.ysMessage.Set(locales.YsConnected(ysStatus.Version, ysStatus.RunningBrowsers))
 			a.ysEnvs = ysEnvMap
@@ -1300,6 +1421,7 @@ func (a *App) openNewEnvDialog() {
 	a.envTimezone.Set("Asia/Shanghai")
 	a.envLang.Set("zh-CN")
 	a.envExtraArgs.Set("")
+	a.envAccounts.Set([]string{})
 	if a.mode() == "cli" {
 		opts := localGroupOpts(a.appGroups.Peek())
 		if !slices.Contains(opts, a.envGroup.Peek()) {
@@ -1366,6 +1488,11 @@ func (a *App) openEditEnvDialog(c *ui.Context, row envRow) {
 		}
 	}
 	a.envProxy.Set(label)
+	accountSel := make([]string, 0, len(row.AccountIDs))
+	for _, id := range row.AccountIDs {
+		accountSel = append(accountSel, strconv.FormatInt(id, 10))
+	}
+	a.envAccounts.Set(accountSel)
 	a.showEnvDialog.Set(true)
 }
 
@@ -1462,6 +1589,11 @@ func (a *App) createCLIEnvironment(c *ui.Context, name string) {
 		a.envError.Set(locales.ErrProxyRequired())
 		return
 	}
+	accountIDs, ok := resolveCLIAccounts(a.accounts.Peek(), a.envAccounts.Peek())
+	if !ok {
+		a.envError.Set(locales.ErrEnvAccountInvalid())
+		return
+	}
 	group, ok := resolveCLIAppGroup(a.appGroups.Peek(), a.envGroup.Peek())
 	if !ok {
 		a.envError.Set(locales.ErrEnvInvalidGroup())
@@ -1497,7 +1629,7 @@ func (a *App) createCLIEnvironment(c *ui.Context, name string) {
 	req := apitypes.Environment{
 		Mode: "cli", BrowserID: spec.BrowserID, ProfileID: spec.ProfileID, ProfileName: name,
 		GroupID: groupID, GroupName: groupName,
-		ProxyID: proxyID, Tabs: strings.TrimSpace(a.envTabs.Peek()), Status: 0,
+		ProxyID: proxyID, AccountIDs: accountIDs, Tabs: strings.TrimSpace(a.envTabs.Peek()), Status: 0,
 		BrowserVersion: chromeVersion, PlatformVersion: platformVersion,
 		ProfileDir: spec.ProfileDir, FPSeed: spec.FPSeed, Timezone: spec.Timezone,
 		Lang: spec.Lang, AcceptLang: spec.AcceptLang, ExtraArgs: spec.ExtraArgs,
@@ -1546,6 +1678,11 @@ func (a *App) updateCLIEnvironment(c *ui.Context, name string) {
 		a.envError.Set(locales.ErrProxyRequired())
 		return
 	}
+	accountIDs, ok := resolveCLIAccounts(a.accounts.Peek(), a.envAccounts.Peek())
+	if !ok {
+		a.envError.Set(locales.ErrEnvAccountInvalid())
+		return
+	}
 	group, ok := resolveCLIAppGroup(a.appGroups.Peek(), a.envGroup.Peek())
 	if !ok {
 		a.envError.Set(locales.ErrEnvInvalidGroup())
@@ -1589,7 +1726,7 @@ func (a *App) updateCLIEnvironment(c *ui.Context, name string) {
 	}
 	req := apitypes.Environment{
 		ProfileName: name, GroupID: groupID, GroupName: groupName,
-		ProxyID: proxyID, Tabs: strings.TrimSpace(a.envTabs.Peek()),
+		ProxyID: proxyID, AccountIDs: accountIDs, Tabs: strings.TrimSpace(a.envTabs.Peek()),
 		BrowserVersion: chromeVersion, PlatformVersion: platformVersion,
 		FPSeed: seed, Timezone: tz, Lang: lang, AcceptLang: acceptLangFor(lang),
 		ExtraArgs: strings.TrimSpace(a.envExtraArgs.Peek()),
@@ -2247,6 +2384,230 @@ func (a *App) askDeleteGroup(g apitypes.Group) {
 	a.showDeleteDialog.Set(true)
 }
 
+// --- account actions ---
+
+// accountBindingLabel renders "Type · Username" for a bound account.
+func accountBindingLabel(typ, name string) string {
+	typ, name = strings.TrimSpace(typ), strings.TrimSpace(name)
+	switch {
+	case name == "":
+		return typ
+	case typ == "" || typ == name:
+		return name
+	default:
+		return typ + " · " + name
+	}
+}
+
+// envAccountLabels resolves bound account IDs to display labels. Unknown IDs
+// (for example an account deleted by another session) are skipped.
+func (a *App) envAccountLabels(ids []int64) []string {
+	if len(ids) == 0 {
+		return nil
+	}
+	byID := make(map[int64]apitypes.Account, len(a.accounts.Get()))
+	for _, ac := range a.accounts.Get() {
+		byID[ac.ID] = ac
+	}
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if ac, ok := byID[id]; ok {
+			out = append(out, accountBindingLabel(ac.AccountType, accountDisplayName(ac)))
+		}
+	}
+	return out
+}
+
+// envAccountSelectionText joins the currently selected accounts in the dialog.
+func (a *App) envAccountSelectionText() string {
+	sel := a.envAccounts.Get()
+	if len(sel) == 0 {
+		return locales.EnvAccountUnbound()
+	}
+	ids := make([]int64, 0, len(sel))
+	for _, raw := range sel {
+		if id, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	labels := a.envAccountLabels(ids)
+	if len(labels) == 0 {
+		return locales.EnvAccountUnbound()
+	}
+	return strings.Join(labels, ", ")
+}
+
+// resolveCLIAccounts maps the dialog's selected IDs to account IDs; empty is
+// valid and returns a non-nil slice so the API clears the binding.
+func resolveCLIAccounts(accounts []apitypes.Account, selected []string) ([]int64, bool) {
+	valid := make(map[int64]bool, len(accounts))
+	for _, ac := range accounts {
+		valid[ac.ID] = true
+	}
+	out := make([]int64, 0, len(selected))
+	seen := make(map[int64]bool, len(selected))
+	for _, raw := range selected {
+		id, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+		if err != nil || id <= 0 || !valid[id] {
+			return nil, false
+		}
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out, true
+}
+
+func (a *App) accountTypeOptionLabel(v string) string {
+	if v == "Other" {
+		return locales.AccountTypeOther()
+	}
+	return v
+}
+
+// accountTypeOptionValues keeps a legacy/custom value selectable when editing.
+func (a *App) accountTypeOptionValues() []string {
+	vals := append([]string(nil), accountTypeOptions...)
+	if cur := strings.TrimSpace(a.acType.Peek()); cur != "" && !slices.Contains(vals, cur) {
+		vals = append(vals, cur)
+	}
+	return vals
+}
+
+// accountByID looks up an account in the tenant's loaded account list.
+func (a *App) accountByID(id int64) (apitypes.Account, bool) {
+	for _, ac := range a.accounts.Peek() {
+		if ac.ID == id {
+			return ac, true
+		}
+	}
+	return apitypes.Account{}, false
+}
+
+// openEnvDetail shows the read-only details of a browser window, including
+// its bound accounts. Clicking the window name or account line calls this.
+func (a *App) openEnvDetail(r envRow) {
+	cp := r
+	cp.AccountIDs = append([]int64(nil), r.AccountIDs...)
+	a.envDetailRow.Set(&cp)
+	a.showEnvDetail.Set(true)
+}
+
+func accountDisplayName(ac apitypes.Account) string {
+	for _, v := range []string{ac.Username, ac.Email, ac.PlatformUID, ac.AccountType} {
+		if v = strings.TrimSpace(v); v != "" {
+			return v
+		}
+	}
+	return strconv.FormatInt(ac.ID, 10)
+}
+
+func (a *App) openNewAccountDialog() {
+	a.editingAccountID = 0
+	a.accountDialogTitle.Set(locales.AccountDialogAdd())
+	a.accountError.Set("")
+	a.acType.Set("Twitter")
+	a.acUsername.Set("")
+	a.acPassword.Set("")
+	a.acEmail.Set("")
+	a.acPhone.Set("")
+	a.acPlatformUID.Set("")
+	a.acHomepage.Set("")
+	a.acTwoFA.Set("")
+	a.acRecoveryEmail.Set("")
+	a.acRemark.Set("")
+	a.showAccountDialog.Set(true)
+}
+
+func (a *App) openEditAccountDialog(ac apitypes.Account) {
+	a.editingAccountID = ac.ID
+	a.accountDialogTitle.Set(locales.AccountDialogEdit())
+	a.accountError.Set("")
+	a.acType.Set(ac.AccountType)
+	a.acUsername.Set(ac.Username)
+	a.acPassword.Set(ac.Password)
+	a.acEmail.Set(ac.Email)
+	a.acPhone.Set(ac.Phone)
+	a.acPlatformUID.Set(ac.PlatformUID)
+	a.acHomepage.Set(ac.HomepageURL)
+	a.acTwoFA.Set(ac.TwoFASecret)
+	a.acRecoveryEmail.Set(ac.RecoveryEmail)
+	a.acRemark.Set(ac.Remark)
+	a.showAccountDialog.Set(true)
+}
+
+func validateAccountForm(typeVal, username, password, email, phone, uid, homepage, twofa, recovery, remark string) (apitypes.Account, error) {
+	ac := apitypes.Account{
+		AccountType:   strings.TrimSpace(typeVal),
+		Username:      strings.TrimSpace(username),
+		Password:      password,
+		Email:         strings.TrimSpace(email),
+		Phone:         strings.TrimSpace(phone),
+		PlatformUID:   strings.TrimSpace(uid),
+		HomepageURL:   strings.TrimSpace(homepage),
+		TwoFASecret:   strings.TrimSpace(twofa),
+		RecoveryEmail: strings.TrimSpace(recovery),
+		Remark:        strings.TrimSpace(remark),
+	}
+	if ac.AccountType == "" || len(ac.AccountType) > 64 {
+		return ac, errors.New(locales.AccountErrType())
+	}
+	if len(ac.Username) > 255 || len(ac.Password) > 512 || len(ac.Email) > 254 ||
+		len(ac.Phone) > 64 || len(ac.PlatformUID) > 128 || len(ac.HomepageURL) > 1024 ||
+		len(ac.TwoFASecret) > 512 || len(ac.RecoveryEmail) > 254 || len(ac.Remark) > 2000 {
+		return ac, errors.New(locales.AccountErrTooLong())
+	}
+	return ac, nil
+}
+
+func (a *App) saveAccount(c *ui.Context) {
+	if a.busy.Peek() {
+		return
+	}
+	ac, err := validateAccountForm(
+		a.acType.Peek(), a.acUsername.Peek(), a.acPassword.Peek(), a.acEmail.Peek(),
+		a.acPhone.Peek(), a.acPlatformUID.Peek(), a.acHomepage.Peek(), a.acTwoFA.Peek(),
+		a.acRecoveryEmail.Peek(), a.acRemark.Peek(),
+	)
+	if err != nil {
+		a.accountError.Set(err.Error())
+		return
+	}
+	a.accountError.Set("")
+	editID := a.editingAccountID
+	api := a.api
+	a.exec(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if editID > 0 {
+			_, err = api.UpdateAccount(ctx, editID, ac)
+		} else {
+			_, err = api.CreateAccount(ctx, ac)
+		}
+		if err != nil {
+			e := friendlyErr(err)
+			c.Post(func() { a.accountError.Set(e) })
+			return
+		}
+		c.Post(func() {
+			a.showAccountDialog.Set(false)
+			a.editingAccountID = 0
+			if editID > 0 {
+				c.Toast(locales.ToastAccountUpdated())
+			} else {
+				c.Toast(locales.ToastAccountAdded())
+			}
+			a.refreshData(c)
+		})
+	})
+}
+
+func (a *App) askDeleteAccount(ac apitypes.Account) {
+	a.deleteTarget = deleteTarget{kind: "account", account: ac}
+	a.showDeleteDialog.Set(true)
+}
+
 // --- delete confirmation ---
 
 func (a *App) askDeleteEnv(row envRow) {
@@ -2418,6 +2779,23 @@ func (a *App) confirmDelete(c *ui.Context) {
 					c.Toast(locales.EnvBatchDeleted(okCount))
 				}
 				a.removeEnvSelection(deletedIDs)
+				a.refreshData(c)
+			})
+		})
+		return
+	}
+	if t.kind == "account" {
+		ac := t.account
+		a.exec(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			if err := api.DeleteAccount(ctx, ac.ID); err != nil {
+				msg := friendlyErr(err)
+				c.Post(func() { c.Toast(locales.ToastDeleteFailed(msg)) })
+				return
+			}
+			c.Post(func() {
+				c.Toast(locales.ToastAccountDeleted(accountDisplayName(ac)))
 				a.refreshData(c)
 			})
 		})
