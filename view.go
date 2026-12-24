@@ -20,7 +20,6 @@ import (
 // Colors follow the light blue-and-white look of BitBrowser.
 var (
 	colPageBg      = s.Hex("#F2F6FD")
-	colSidebarBg   = s.Hex("#EAF2FF")
 	colWhite       = s.Hex("#FFFFFF")
 	colBorder      = s.Hex("#E4EBF5")
 	colText        = s.Hex("#1D2939")
@@ -36,6 +35,17 @@ var (
 	colSuccess     = s.Hex("#12B76A")
 	colWarning     = s.Hex("#F79009")
 )
+
+// pageGradient fills the app behind the panels: a soft blue-lavender-mint
+// diagonal wash. Gradients are compared by identity, so make it once.
+var pageGradient = ui.LinearGradient{
+	Stops: []ui.GradientStop{
+		{Color: s.Hex("#E8F1FF"), At: 0},
+		{Color: s.Hex("#F3EDFF"), At: 0.5},
+		{Color: s.Hex("#E4F8F0"), At: 1},
+	},
+	Angle: 135,
+}
 
 // Stroked 24×24 icons drawn in currentColor.
 func iconSVG(shapes string) *ui.SVG {
@@ -61,7 +71,7 @@ var (
 var (
 	rootStyle = s.Of(
 		s.Width(s.Fill), s.Height(s.Fill),
-		s.Background(colPageBg), s.TextColor(colText),
+		s.Background(colPageBg), ui.GradientFill(pageGradient), s.TextColor(colText),
 	)
 	cardStyle = s.Of(
 		s.Width(400), s.Padding(28), s.Gap(12), s.Radius(16),
@@ -70,7 +80,7 @@ var (
 	sidebarStyle = s.Of(
 		s.Width(212), s.Height(s.Fill), s.PaddingTop(10), s.PaddingBottom(10),
 		s.PaddingLeft(10), s.PaddingRight(10), s.Gap(4),
-		s.Background(colSidebarBg), s.NoShrink(true),
+		s.Background(s.Transparent), s.NoShrink(true),
 	)
 	navItemStyle = s.Of(
 		s.Width(s.Fill), s.Padding(9, 12), s.Radius(9), s.Gap(10), s.Align(s.Center),
@@ -377,7 +387,7 @@ func (a *App) mainView(c *ui.Context) {
 func (a *App) sidebarView(c *ui.Context) {
 	ui.Column().Style(sidebarStyle).Children(func() {
 		// Brand header.
-		ui.Row().Style(s.Padding(6, 8), s.Gap(8), s.Align(s.Center), s.Height(52)).Children(func() {
+		ui.Row().DragWindow().Style(s.Padding(6, 8), s.Gap(8), s.Align(s.Center), s.Height(52)).Children(func() {
 			ui.Image(brandIcon).Style(s.Width(34), s.Height(34))
 			ui.Text(locales.AppBrand()).Style(s.FontSize(14), s.FontWeight(s.Bold), s.NoWrap(true))
 		})
@@ -456,7 +466,12 @@ func (a *App) sideStat(label string, value func() string) {
 }
 
 func (a *App) topBarView(c *ui.Context) {
-	ui.Row().Style(topBarStyle).Children(func() {
+	bar := c.TitleBar()
+	ui.Row().DragWindow().Style(topBarStyle, s.Dynamic(func() s.Attr {
+		// Keep clear of the window controls the hidden title bar leaves
+		// over the top-right corner (Windows and Linux).
+		return s.PaddingRight(max(14, bar.Get().Right))
+	})).Children(func() {
 		ui.Text(func() string {
 			switch a.tab.Get() {
 			case 3:

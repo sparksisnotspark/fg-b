@@ -25,11 +25,12 @@ func main() {
 		app.localeSetter = mygo.App.SetLocale
 		app.languageChoice.Set(mygo.App.ChosenLocale())
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:    locales.AppTitle(),
-			Width:    1120,
-			Height:   780,
-			MinWidth: 900, MinHeight: 600,
-			Content: ui.View(app.view),
+			Title:         locales.AppTitle(),
+			Width:         1120,
+			Height:        780,
+			MinWidth:      900, MinHeight: 600,
+			TitleBarStyle: mygo.TitleBarHidden,
+			Content:       ui.View(app.view),
 		})
 		if err := win.SetIcon(appIconPNG); err != nil {
 			log.Printf("set window icon: %v", err)
