@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -25,8 +24,6 @@ import (
 	"fg-b/internal/ys"
 	"fg-b/locales"
 )
-
-const defaultServerURL = "http://127.0.0.1:8080"
 
 // directProxyLabel is the stable option value for "no proxy" in the env
 // dialog; proxyOptionLabel displays it in the current language.
@@ -111,7 +108,7 @@ type deleteTarget struct {
 }
 
 type App struct {
-	api       *client
+	api       Backend
 	ysFactory func(apiKey string) *ys.Client
 	execFn    func(func()) // tests run actions synchronously
 	procs     *procManager
@@ -138,21 +135,11 @@ type App struct {
 	snapProfilesDir string
 	snapLaunch      apitypes.LaunchConfig
 
-	// localMode is set on the no-login branch: the app talks to its embedded
-	// local API and hides the logout controls.
-	localMode bool
+	// local single-user store
+	localStore *localStore
 
-	// session/auth
-	loggedIn   *ui.Signal[bool]
-	restoring  *ui.Signal[bool]
-	user       *ui.Signal[*apitypes.User]
-	serverURL  *ui.Signal[string]
-	authMode   *ui.Signal[string]
-	tenantName *ui.Signal[string]
-	email      *ui.Signal[string]
-	password   *ui.Signal[string]
-	authError  *ui.Signal[string]
-	authBusy   *ui.Signal[bool]
+	// current local profile/settings user
+	user *ui.Signal[*apitypes.User]
 
 	// main
 	tab         *ui.Signal[int]
@@ -301,23 +288,13 @@ type App struct {
 
 func NewApp() *App {
 	a := &App{
-		api:         newClient(defaultServerURL, ""),
 		ysFactory:   func(apiKey string) *ys.Client { return ys.NewClient(apiKey) },
 		procs:       newProcManager(),
 		relays:      newRelayManager(),
 		startProc:   startOSProcess,
 		lookupExit:  lookupProxyExit,
 		lookupChain: lookupChainExit,
-		loggedIn:    ui.NewSignal(false),
-		restoring:   ui.NewSignal(false),
 		user:        ui.NewSignal[*apitypes.User](nil),
-		serverURL:   ui.NewSignal(defaultServerURL),
-		authMode:    ui.NewSignal("login"),
-		tenantName:  ui.NewSignal(""),
-		email:       ui.NewSignal(""),
-		password:    ui.NewSignal(""),
-		authError:   ui.NewSignal(""),
-		authBusy:    ui.NewSignal(false),
 
 		tab:             ui.NewSignal(3),
 		busy:            ui.NewSignal(false),
@@ -610,36 +587,6 @@ func (a *App) effectiveProfilesDir() string {
 	return defaultProfilesDir()
 }
 
-// --- validation helpers ---
-
-func validateServerURL(raw string) string {
-	u := strings.TrimSpace(raw)
-	if u == "" {
-		return locales.ErrServerRequired()
-	}
-	if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
-		return locales.ErrServerScheme()
-	}
-	if strings.ContainsAny(u, " \t\r\n") {
-		return locales.ErrServerSpaces()
-	}
-	return ""
-}
-
-func validateAuth(mode, base, email, password string) string {
-	if msg := validateServerURL(base); msg != "" {
-		return msg
-	}
-	email = strings.TrimSpace(email)
-	if email == "" || !strings.Contains(email, "@") {
-		return locales.ErrInvalidEmail()
-	}
-	if len(password) < 8 {
-		return locales.ErrPasswordShort()
-	}
-	return ""
-}
-
 func proxyLabel(p apitypes.Proxy) string {
 	return fmt.Sprintf("#%d %s (%s://%s:%d)", p.ID, p.Name, p.Type, p.Host, p.Port)
 }
@@ -766,144 +713,10 @@ func (a *App) restore(c *ui.Context) {
 }
 
 func (a *App) restoreNow(c *ui.Context) {
-	if a.localMode {
-		a.refreshData(c)
+	if a.api == nil {
 		return
 	}
-	sf, err := loadSession()
-	if err != nil || strings.TrimSpace(sf.Token) == "" {
-		return
-	}
-	if validateServerURL(sf.ServerURL) != "" {
-		return
-	}
-	a.serverURL.Set(sf.ServerURL)
-	a.api = newClient(sf.ServerURL, sf.Token)
-	api := a.api
-	a.restoring.Set(true)
-	a.exec(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		u, err := api.Me(ctx)
-		if err != nil {
-			// Only an explicitly rejected token clears the saved session; a
-			// transient network/server outage keeps it for the next launch.
-			var apiErr *APIError
-			unauthorized := errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized
-			msg := friendlyErr(err)
-			c.Post(func() {
-				a.restoring.Set(false)
-				a.authMode.Set("login")
-				if unauthorized {
-					_ = clearSession()
-				} else {
-					a.authError.Set(locales.AuthErrConnect(msg))
-				}
-			})
-			return
-		}
-		c.Post(func() {
-			a.restoring.Set(false)
-			a.applyUser(u)
-			a.loadBuiltinAPI()
-			a.loggedIn.Set(true)
-			a.refreshData(c)
-		})
-	})
-}
-
-func (a *App) submitAuth(c *ui.Context) {
-	if a.authBusy.Peek() {
-		return
-	}
-	mode := a.authMode.Peek()
-	base := strings.TrimRight(strings.TrimSpace(a.serverURL.Peek()), "/")
-	email := strings.TrimSpace(a.email.Peek())
-	pw := a.password.Peek()
-	tenant := strings.TrimSpace(a.tenantName.Peek())
-	if msg := validateAuth(mode, base, email, pw); msg != "" {
-		a.authError.Set(msg)
-		return
-	}
-	a.authError.Set("")
-	a.authBusy.Set(true)
-	a.exec(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-		defer cancel()
-		cl := newClient(base, "")
-		var resp apitypes.AuthResponse
-		var err error
-		if mode == "register" {
-			resp, err = cl.Register(ctx, email, pw, tenant)
-		} else {
-			resp, err = cl.Login(ctx, email, pw)
-		}
-		if err != nil {
-			msg := friendlyErr(err)
-			c.Post(func() {
-				a.authBusy.Set(false)
-				a.authError.Set(msg)
-			})
-			return
-		}
-		saveErr := saveSession(sessionFile{ServerURL: base, Token: resp.Token})
-		c.Post(func() {
-			a.authBusy.Set(false)
-			a.api = newClient(base, resp.Token)
-			a.applyUser(resp.User)
-			a.loadBuiltinAPI()
-			a.password.Set("")
-			a.authError.Set("")
-			a.loggedIn.Set(true)
-			if saveErr != nil {
-				c.Toast(locales.AuthSessionSaveFailed(saveErr.Error()))
-			}
-			a.refreshData(c)
-		})
-	})
-}
-
-func (a *App) logout(c *ui.Context) {
-	api := a.api
-	a.exec(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = api.Logout(ctx)
-		a.stopAllProcesses()
-		c.Post(func() {
-			_ = clearSession()
-			a.stopBuiltinAPIServer()
-			a.resetBuiltinAPIState()
-			a.api = newClient(a.serverURL.Peek(), "")
-			a.loggedIn.Set(false)
-			a.user.Set(nil)
-			a.password.Set("")
-			a.authMode.Set("login")
-			a.authError.Set("")
-			a.tab.Set(0)
-			a.proxies.Set([]apitypes.Proxy{})
-			a.resetEnvSelection()
-			a.envs.Set([]envRow{})
-			a.ysEnvs = map[int64]ys.Environment{}
-			a.groups.Set([]ys.Group{})
-			a.groupOpts.Set([]string{})
-			a.appGroups.Set([]apitypes.Group{})
-			a.envGroupFilter.Set(envGroupFilterAll)
-			a.groupQuery.Set("")
-			a.accounts.Set([]apitypes.Account{})
-			a.accountQuery.Set("")
-			a.ysProxyOpts.Set([]string{})
-			a.ysOnline.Set(false)
-			a.ysMessage.Set("")
-			a.busy.Set(false)
-			a.proxyTestResult.Set("")
-			a.snapshotEnvs(nil)
-			a.snapshotProxies(nil)
-			a.snapshotUser(apitypes.User{})
-			a.resetProxySelection()
-			a.applyLaunchConfig(apitypes.LaunchConfig{ProxyMode: "off"})
-		})
-	})
+	a.refreshData(c)
 }
 
 // --- data loading ---

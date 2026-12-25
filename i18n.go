@@ -58,7 +58,6 @@ func (a *App) applyLanguageChoice(tag string) {
 	if a.localeSetter != nil {
 		a.localeSetter(tag)
 	}
-	a.authError.Set("")
 	a.settingsError.Set("")
 	a.builtinAPIError.Set("")
 	a.proxyTestResult.Set("")
@@ -76,8 +75,7 @@ func (a *App) onLocaleChanged() {
 	c.Post(func() {
 		a.proxyTestResult.Set("")
 		a.builtinAPIError.Set("")
-		a.authError.Set("")
-		if a.loggedIn.Peek() && !a.busy.Peek() {
+		if a.api != nil && !a.busy.Peek() {
 			a.refreshData(c)
 		}
 	})

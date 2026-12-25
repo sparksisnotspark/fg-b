@@ -1,279 +1,63 @@
-# FG-B Fingerprint Browser Manager
+# FG-B 指纹浏览器管理（单机开源版）
 
-> **Sponsor & Windows Environment Setup**
->
-> Running multiple isolated browser profiles on Windows virtual machines (VMware/Hyper-V), cloud desktops, or dedicated local hosts works best on a properly activated operating system.
-> This project is supported by **[MYCDKS](https://mycdks.com/)** — a digital license store supplying global activation keys for Windows 10 / Windows 11 (Home & Pro) and Microsoft Office (2016, 2019, 2021, and 2024 Professional Plus). If you are setting up new Windows environments for multi-account workflows, you can visit **[mycdks.com](https://mycdks.com/)** and use promo code **`c30`** at checkout for **30% OFF**.
+纯 Go 桌面客户端（**MyGo native UI**）+ 本地 SQLite 单用户存储。免登录、免服务器，开箱即用；用于管理魔改版 YSbrowser 的指纹环境、代理、分组与平台账号。
 
-[简体中文](README.zh-CN.md)
+> 多租户版本（租户 API + 管理后台 + 多租户客户端）在私有仓库单独维护，不在本仓库中。
 
-A pure Go desktop client (**MyGo native UI**) + multi-tenant Go HTTP server + SQLite. Includes account login/tenant isolation, proxy management and binding, and fingerprint environment management.
+## 功能
 
-The desktop **Settings** page also includes this project's own **built-in API mode** (local HTTP service with API Key authentication, default `127.0.0.1:54033`). It can start and close CLI-mode environments through the API without depending on commercial YSBrowser.
+- **浏览器窗口**：命令行模式拉起魔改版 YSbrowser（`selfshore/YSbrowser` / `yuese-code/YSbrowser`，入口通常为 `YSbrowser.exe` 或 `chrome.exe`），每个环境独立 `--user-data-dir`，指纹与代理全部通过命令行参数传入。
+- **分组管理**：窗口分组增删改查、排序、复制、搜索；分组窗口数实时统计；重命名同步环境分组，删除分组后环境自动变为未分组。
+- **账号管理**：记录平台账号（账号类型、用户名、密码、邮箱、手机号、平台 UID、主页、2FA 密钥、恢复邮箱、备注），支持绑定到环境。
+- **代理管理**：HTTP / SOCKS5 代理增删改查、粘贴 `协议://主机:端口:账号:密码` 自动解析、经代理测试出口 IP。
+- **指纹设置**：`fpseed`、时区、语言、`--chrome-version`、`--platformversion`、User Agent 预览。
+- **WebRTC 防泄漏**：默认附加 `--webrtc-ip-handling-policy=disable_non_proxied_udp`，可在附加启动参数中显式覆盖。
+- **CDP**：启动环境自动附加 `--remote-debugging-port=0`，从 profile 的 `DevToolsActivePort` 读取调试端口。
+- **内建 API 模式**：桌面端内置本机 HTTP 服务（默认 `127.0.0.1:54033`，`X-API-Key` 鉴权），可用外部脚本查看环境、启停浏览器、测试代理；配置保存在配置目录的 `builtin-api.json`。
+- **多语言**：简体中文 / English，设置页切换立即生效。
 
-The UI supports **multiple languages (Simplified Chinese / English, with system-following mode)**: switch on the login/register page or under **System Settings → Interface Language**; changes apply immediately and are remembered by MyGo.
+## 运行
 
-The desktop app uses **CLI mode** to launch the modified YSbrowser (`selfshore/YSbrowser`, now `yuese-code/YSbrowser`; entry point is usually `YSbrowser.exe` or `chrome.exe`): no API Key is required, each environment uses its own `--user-data-dir`, and fingerprint/proxy settings are passed through command-line arguments. The settings page has **removed the commercial Local API switch** and only shows CLI-mode settings; the commercial Local API client in `internal/ys` is kept for legacy compatibility only (`ysMode=api` can no longer be selected in the UI).
-
-## Project Structure
-
-```
-main.go, app.go, view.go, client.go, session.go, cli.go       Desktop app (MyGo native UI + CLI process management)
-builtin_api.go, browser_runtime.go                            Built-in API server integration, config, and shared launch/close core
-i18n.go                                                       Interface language selection, option/error mappings, and state refresh after switching
-locales/                                                      Message catalogs (zh-Hans.json, en.json) and generated catalog_gen.go
-cmd/server/main.go                                            Multi-tenant Go HTTP server
-internal/api/                                                 Login/tenant/group/proxy/environment HTTP endpoints
-internal/store/                                               SQLite persistence (isolated by user_id)
-internal/apitypes/                                            Shared JSON types between server and client
-internal/ys/                                                  Local API mode client and launcher (legacy)
-internal/browserapi/                                          Built-in API local HTTP service (auth, environment list, open/close, proxy test)
-```
-
-- Desktop app: MyGo native UI implemented entirely in Go. The main screen follows a BitBrowser-style left/right layout (left navigation: Home / Browser Windows / Groups / Accounts / Proxies / Settings; right white content panel with a top status bar). The groups page matches BitBrowser (window groups, group name/sort/window count/owner/created time/actions; add, edit, copy, delete, search). The accounts page records platform accounts (type, username, password, email, phone, platform UID, profile URL, 2FA secret, recovery email, notes) with tenant isolation, search, edit, and delete. Supports environment list search and status filtering, plus proxy list search. Session tokens are stored in `fg-b/session.json` under the user config directory; settings (mode, executable path, profiles root, optional API Key) are stored server-side per tenant.
-- Server: `net/http` + SQLite (`modernc.org/sqlite`, pure Go); bcrypt password hashing; random session tokens stored as SHA-256 only, valid for 30 days; proxies and environments are isolated by `user_id`.
-- Database migrations: missing columns are added automatically on startup; legacy `fgb.db` can be upgraded directly (legacy environments are marked as `api` mode).
-
-## CLI Mode (Default)
-
-Each environment is a tenant-scoped record containing name, group, proxy binding, `user-data-dir`, `fpseed`, timezone, language, default tabs, and extra launch arguments.
-- Groups are tenant-scoped records (`groups` table): name, sort order (lower first), owner tenant, creation time; group window counts are calculated from CLI environments in real time; renaming a group updates environment group names; deleting a group leaves its environments ungrouped.
-
-Launch arguments generated by `buildCLIArgs` in `cli.go`:
-
-```
-YSbrowser.exe --no-first-run --no-default-browser-check \
-  --user-data-dir=<profilesRoot>/<name>-<id> \
-  --fpseed=<seed> --timezone=<tz> --lang=<lang> --accept-lang=<accept-lang> \
-  --webrtc-ip-handling-policy=disable_non_proxied_udp   # added by default to prevent WebRTC real-IP leaks
-  --proxy-server=http://host:port          # or socks5://host:port
-  --proxy-auth=username:password           # when proxy credentials are configured
-  <tabs...> <extraArgs...>
-```
-
-### WebRTC Real-IP Leak Prevention
-
-Chromium WebRTC opens independent UDP sockets directly to STUN servers and bypasses `--proxy-server` by default: in testing without protection, even when the HTTP proxy worked, ICE candidates still contained an `srflx` candidate with the host's real public IP. CLI mode now **adds** `--webrtc-ip-handling-policy=disable_non_proxied_udp` by default (a Chromium command-line pref switch). On the modified Chromium 154 build it was verified that ICE candidates are empty and no `srflx` leak occurs; this also applies to existing profiles after restarting the environment.
-
-- In testing, `--force-webrtc-ip-handling-policy=...`, `--webrtc-ip-policy=...`, and `--disable-webrtc` did not prevent the leak on this build; only `--webrtc-ip-handling-policy=disable_non_proxied_udp` worked.
-- The create/edit window uses BitBrowser-style left icon navigation, but it is **not paginated**: all sections live on one continuously scrolling page, and clicking left icons scrolls to the corresponding section like a web `#fragment` anchor (highlighting the current section while scrolling): **Basic Settings** (name/proxy/group), **Fingerprint Settings** (browser & system, `fpseed`), **Region & Network** (timezone/language/start URLs), and **Advanced Settings** (extra launch args, WebRTC and launch-argument notes). Extra scroll room at the bottom ensures the final section can scroll to the top; legacy API-mode fields are grouped under Basic Settings.
-- **Fingerprint Settings → Browser & System** shows browser (fixed YSbrowser), kernel version (`--chrome-version`, affects UA and Client Hints), device (only PC is supported by the current CLI kernel; Android/iOS are disabled), OS (host OS), OS version (`--platformversion`), and a live User-Agent preview (with a "Shuffle" button). Version fields are persisted server-side and passed at launch.
-- The **Fingerprint Settings** section in the create/edit window includes an explanatory note.
-- If WebRTC is actually needed (voice/video calls), set `--webrtc-ip-handling-policy=default` in the environment's **Extra Launch Arguments** to override the default protection (this enables non-proxied UDP and risks real-IP leakage; to support calls without leaking, use a proxy solution with UDP relay/TURN).
-- Other suggestions: disable camera/microphone permissions in browser site settings to further reduce sites' ability to trigger WebRTC; verify with `https://browserleaks.com/webrtc` that no non-proxy IP appears.
-
-- Does not call the Local API, does not use an API Key, and does not need `--api-key`.
-- **Groups** supports adding groups (name, sort, owner description), editing (name/sort), copying (auto-generated unique copy name), deleting (warns that windows become ungrouped when non-empty), and searching; add/edit dialogs use the BitBrowser layout.
-- **Accounts** records platform accounts per tenant: account type (Twitter, Facebook, Instagram, TikTok, etc.), username, password, email, phone, platform UID, profile URL, 2FA secret, recovery email, and notes; supports search, edit, and delete. Data is stored in the `accounts` table and isolated by `user_id`.
-- The CLI create/edit window dialog has a **Bound account** multi-select listing the tenant's platform accounts, so one browser profile can record several accounts. Bindings are stored in the `environment_accounts` join table (exposed as `accountIds`), shown under the profile name in the environment list ("Account: Twitter · username, Facebook · other"), kept in sync with account renames, and cleared automatically per account when it is deleted. Clicking the window name or the **Account: ...** line opens a read-only **Window details** dialog showing the full browser profile (group, status, proxy, profile ID/directory, kernel/OS versions, fpseed, timezone, language, tabs, extra args, last exit IP) plus full details of every bound account (including password and 2FA secret).
-- **Proxies** supports add, **edit**, delete, and test; in CLI mode, **Test** makes Go request `ip-api.com` through the proxy to obtain the exit IP (HTTP/SOCKS5 and username/password auth supported) without launching YSBrowser.
-- The environment list shows the assigned group and provides **Edit** to change name, group, proxy binding, `fpseed`, timezone, language, tabs, and extra arguments without changing `profileDir` or running state; running environments must be closed before editing.
-- The environment list supports multi-select: per-row checkboxes, a header "Select All" aligned with the row checkboxes (only visible environments matching current search/status/group filters; partial selection shows indeterminate), and **Clear Selection**. Selecting environments shows a batch toolbar for **Batch Start** (stopped environments), **Batch Close** (running environments), and **Batch Delete** (with success/failure counts). Batch start/close share the same core as single-row actions; batch delete asks for confirmation, closes selected running environments first, then deletes server records and cleans each local profile directory, and clears the selection afterward.
-- The create/edit window dialog matches BitBrowser: large two-column layout, Basic Settings and Fingerprint Settings cards, two-column forms, multi-line start URL input, and one-click random fingerprint generation; proxies support "Direct connection (no proxy)".
-- The add/edit proxy dialog matches BitBrowser: type/host/port/username/password, paste `protocol://host:port:user:pass` for auto-parsing, proxy check (test before saving), duplicate validation, and notes.
-- After launch, the exit IP is queried through the proxy and written to the environment record; on close, the entire process tree is terminated (Windows `taskkill /T`).
-- Deleting an environment stops its process, deletes the server record, and removes the local `user-data-dir` when it is inside the profiles root.
-- Extra launch arguments cannot override `--user-data-dir`, `--proxy-server`, `--proxy-auth`, or `--fpseed` (generated from environment configuration).
-- Running state is tracked by the current desktop instance (after a desktop restart, previously known processes are lost and shown as stopped; starting again reuses the same user directory).
-
-## Commercial Local API (Legacy Compatibility, Removed From Settings)
-
-- Older versions offered a `Local API (API Key)` switch in Settings; it has been removed from the UI. The desktop app always uses CLI mode and never connects to the `54032` service.
-- The retained `internal/ys` client still covers commercial YSBrowser Local API `54032` endpoints (environments/groups/proxy test, etc.) for legacy data compatibility and tests only; normal use does not require installing the commercial version or entering a platform API Key.
-
-## Built-in API Mode (This Project)
-
-This project's own local HTTP API and CLI mode **run simultaneously** with no mode switching. The settings page always displays CLI mode and provides a separate Built-in API configuration card:
-
-- **Enabled by default**: on first login, if `builtin-api.json` does not exist, an API Key is generated, config is saved, and the service starts on `127.0.0.1:54033`. After login it starts with the desktop app; the top bar shows both "CLI mode" and "Built-in API" badges. If explicitly turned off by the user, it is not re-enabled automatically.
-- Listens on `127.0.0.1:54033` by default (distinct from commercial Local API `54032`). Under **System Settings → Built-in API Mode**, the listen address/port/Key can be changed or the service disabled. There is an **Allow Remote Access** switch (**off by default**): when off, the service always listens on `127.0.0.1` (the saved listen address is kept but ignored); when on, it binds the configured address (such as a LAN IP or `0.0.0.0`).
-- The API Key can be entered in the UI or generated with **Random Generate**; all `/api/*` endpoints require `X-API-Key: <key>` (or `Authorization: Bearer <key>`).
-- Config is stored in `fg-b/builtin-api.json` beside `session.json`; when enabled, the service starts automatically on each login and stops on logout or desktop exit.
-- The service shares the same launch/close core (`launchCLIProcess` / `closeCLIProcess`) with desktop CLI mode: it builds `--user-data-dir`, `--fpseed`, `--timezone`, `--lang`, `--accept-lang`, `--proxy-server`, `--proxy-auth`, etc. to launch modified YSbrowser, tracks processes, queries the exit IP through the proxy, and syncs server state.
-- **CDP is enabled automatically for manual, batch, and API-launched CLI browsers**: `--remote-debugging-port=0` (random loopback port, `127.0.0.1` only) is appended; the app waits for and reads `DevToolsActivePort` from the profile, and returns `ws` / `http` / `cdpUrl` / `debugPort` in open results so clients such as Playwright `connectOverCDP` can attach. Windows opened before upgrading must be restarted once to enable CDP.
-- **API and CDP share the configured listen port.** Each browser uses its own loopback debugging port locally, and clients connect through `/cdp/{ticket}` on the same API service. Use a restricted network or VPN; avoid exposing the plaintext API Key and connection URLs to the public internet.
-- Only lists and launches `mode=cli` environments; the YSbrowser executable path must be saved in the desktop app first (bundled installers detect `Chrome-bin/YSbrowser.exe` automatically).
-
-Endpoints (`/healthz` requires no auth; everything else requires the API Key):
-
-| Method | Path | Description |
-| --- | --- | --- |
-| GET | `/healthz` | Health check `{"status":"ok"}` |
-| GET | `/api/status` | Service version, running browser count, uptime |
-| GET | `/api/environments` | CLI-mode environments for the current account (including `running`, `lastIp`) |
-| POST | `/api/browser/open` | Start an environment: `{"environmentId": 3}` or `{"browserId": 1700000000100}`; returns exit IP, location, and CDP connection URL |
-| POST | `/api/browser/connect` | Same parameters as open; gets a new CDP connection for an already-running environment, including desktop single/batch-launched browsers. Returns 409 if no CDP session exists |
-| POST | `/api/browser/close` | Close an environment: `{"environmentId": 3}` or `{"browserId": ...}`; also supports `POST /api/browser/close/{environmentId}` |
-| POST | `/api/proxies/test` | Test a proxy: `{"type":"http","host":"127.0.0.1","port":7897,"username":"","password":""}` |
-
-Examples:
+环境要求：Go 1.27+；本机有可用的魔改版 YSbrowser（或使用打包内置内核）。
 
 ```sh
-curl -H "X-API-Key: <your API Key>" http://127.0.0.1:54033/api/environments
-curl -X POST -H "X-API-Key: <your API Key>" -H "Content-Type: application/json" \
-  -d '{"environmentId":3}' http://127.0.0.1:54033/api/browser/open
-curl -X POST -H "X-API-Key: <your API Key>" http://127.0.0.1:54033/api/browser/close/3
+go tool mygo dev     # 开发运行
+go tool mygo build   # 打包到 dist/<os>-<arch>/
 ```
 
-Errors return `{"error":"..."}` with the corresponding HTTP status code (`400` invalid parameter/config, `401` invalid Key, `404` environment not found, `409` already running/not running, `502` proxy test failed).
+首次使用：进入「系统设置」填写 `YSbrowser.exe`（或 `chrome.exe`）路径与可选的 profiles 根目录（留空使用默认目录），点击「保存并刷新」。
 
-> Security note: the built-in API listens on `127.0.0.1` by default. Changing it to `0.0.0.0` or a LAN IP exposes the API (plaintext HTTP + API Key) and CDP forwarding endpoint to the network; CDP itself has no authentication, and anyone who can connect can fully control the browser. Use only on trusted networks and combine with a system firewall or VPN.
+## 本地数据
 
-### Control API-Launched Browsers With Playwright / CDP
+所有数据保存在本机配置目录的单用户 SQLite 数据库，无需登录：
 
-The `/api/browser/open` response includes CDP information in addition to the original fields (field names `ws` and `http` are compatible with BitBrowser `/browser/open`; `http` has no scheme):
-
-```json
-{
-  "environment": {"id": 3, "profileName": "kaixin", "running": true},
-  "ip": "57.183.60.183",
-  "location": "Tokyo, Tokyo, JP",
-  "ws": "ws://127.0.0.1:54033/cdp/<ticket>",
-  "http": "127.0.0.1:54033/cdp/<ticket>",
-  "cdpUrl": "ws://127.0.0.1:54033/cdp/<ticket>",
-  "debugPort": 54033
-}
+```
+%APPDATA%\fg-b\local.db          # 窗口、分组、代理、账号、设置（Windows）
+%APPDATA%\fg-b\builtin-api.json  # 内建 API 配置与 API Key
 ```
 
-- `debugPort` is the API listen port. Each connection ticket is valid for 60 seconds and can establish only one WebSocket connection. Established connections are not affected by the 60-second limit. After disconnecting, call `connect` for a new URL without restarting the browser.
-- `ws` / `cdpUrl` can be passed directly to Playwright. Prefix `http` with `http://` while keeping the ticket path to support `/json/version` discovery. Do not log full tickets.
-- It attaches to the **same running browser**: proxy, timezone, language, `fpseed`, WebRTC leak-prevention flags, and login state are preserved.
+- 从旧版内嵌多租户本地模式升级时，首次启动会自动把 `local.db` 迁移为单用户 schema，保留本地账号数据。
+- 浏览器 profile 目录由设置项 `Profiles 根目录` 决定，留空时使用默认 profiles 目录。
 
-JavaScript (`npm i playwright-core` or `playwright`):
+## 目录结构
 
-```js
-const { chromium } = require('playwright-core');
-
-const headers = { 'X-API-Key': process.env.FGB_API_KEY, 'Content-Type': 'application/json' };
-const res = await fetch('http://127.0.0.1:54033/api/browser/open', {
-  method: 'POST', headers, body: JSON.stringify({ environmentId: 3 }),
-});
-const open = await res.json();          // open.ws / open.http / open.cdpUrl
-
-const browser = await chromium.connectOverCDP(open.ws);
-const context = browser.contexts()[0];
-const page = context.pages()[0] || (await context.newPage());
-await page.goto('https://example.com');
-console.log(await page.title());
-
-// browser.close() only disconnects Playwright; it does not close the fingerprint browser
-await browser.close();
-// To close the browser:
-// await fetch(`http://127.0.0.1:54033/api/browser/close/${open.environment.id}`, { method: 'POST', headers: { 'X-API-Key': process.env.FGB_API_KEY } });
+```
+main.go, app.go, view.go, cli.go            桌面端 UI 与浏览器进程管理
+localbackend.go                             单用户本地 SQLite 数据层
+browser_runtime.go, builtin_api.go          内建 API 服务与共享启停核心
+proxyrelay.go, cdprelay.go                  代理中继与 CDP 转发
+internal/browserapi/                        内建本机 API 服务端
+internal/ys/                                命令行模式启动器（含历史 Local API 客户端）
+internal/apitypes/                          前后端共享 JSON 类型
+locales/                                    多语言目录与生成的 catalog
 ```
 
-Python (`pip install playwright`; no `playwright install` needed):
-
-```python
-from playwright.sync_api import sync_playwright
-
-with sync_playwright() as p:
-    browser = p.chromium.connect_over_cdp(open_result["ws"])
-    context = browser.contexts[0]
-    page = context.pages[0] if context.pages else context.new_page()
-    page.goto("https://example.com")
-    print(page.title())
-    browser.close()  # disconnect only
-```
-
-AI agents / MCP can pass `cdpUrl` to Playwright MCP: `npx @playwright/mcp@latest --cdp-endpoint <cdpUrl>` (or use any CDP-capable automation tool/script). Verified with Playwright `1.66.1`: connection succeeds, environment timezone/language match configuration, page traffic uses the proxy, and WebRTC candidates are empty.
-
-## Internationalization (i18n)
-
-All desktop UI text uses MyGo message catalogs (`i18n` in `mygo.json`, source language `zh-Hans`):
-
-- Currently includes **Simplified Chinese** (`locales/zh-Hans.json`, source) and **English** (`locales/en.json`), with 330+ messages, supporting placeholders and English plural forms.
-- Language selectors are available at the top-right of the login/register page and under **System Settings → Interface Language**: Follow System / Simplified Chinese / English. Switching redraws immediately together with MyGo controls and updates the window title.
-- Language choice is persisted by MyGo (`locale` file in the user data directory) and reused on next launch; MyGo control translations are generated automatically from the catalogs.
-- Switching after login triggers a state refresh so generated text such as the top YSbrowser status updates to the new language.
-- Adding a language: add a same-named BCP 47 catalog in `locales/` (e.g. `ja.json`), translate all keys, run `go tool mygo generate` to generate accessors, register it in `languageOptions` / `languageOptionLabel` in `i18n.go`, then run `go tool mygo i18n check -generated .`.
-
-Validation commands:
-
-```sh
-go tool mygo i18n check .
-go tool mygo i18n check -generated .
-go tool mygo generate
-```
-
-## Requirements
-
-- Go 1.27+ (`go.mod` requires 1.27; Go 1.26.4 can automatically download the 1.27.3 toolchain)
-- CLI mode: a modified YSbrowser executable on the machine
-- No commercial YSBrowser Local API required (the UI switch was removed; built-in API mode uses the CLI launcher directly)
-- Desktop development/packaging uses `go tool mygo` (pinned in `go.mod`: `v1.0.0-beta.13`)
-
-## Running
-
-### 1. Start the Multi-Tenant Server
-
-```sh
-go run ./cmd/server -addr :8080 -db fgb.db
-# or a built binary
-./build/server/fg-b-server.exe -addr :8080 -db fgb.db
-```
-
-Environment variables: `FGB_ADDR`, `FGB_DB`.
-
-### 2. Desktop App
-
-```sh
-go tool mygo dev     # development
-go tool mygo build   # package into dist/<os>-<arch>/
-```
-
-Windows build artifacts: `dist/windows-amd64/FG-B 指纹浏览器管理.exe` and installer `fg-b-setup-0.1.0-amd64.exe`. `resources` in `mygo.json` bundles `YSbrowser/Chrome-bin` into the installer (installed as `Chrome-bin/` beside the executable); if no YSbrowser path is configured, the app automatically uses the bundled `Chrome-bin/YSbrowser.exe` at startup.
-
-### 3. First Use (CLI Mode)
-
-1. Open the desktop app; the server URL defaults to `http://127.0.0.1:8080`. Register an account (creates a tenant automatically) and log in.
-2. Go to **Settings**, which defaults to **CLI Mode (modified YSbrowser)**: enter the `YSbrowser.exe` (or `chrome.exe`) path and optional profiles root directory (leave blank to use `%APPDATA%\fg-b\profiles`), then click **Save & Refresh**.
-3. On the **Groups** page, click **Add Group**, enter group name and sort order (lower first); groups can be edited, copied, or deleted.
-4. On the **Proxies** page, add an HTTP/SOCKS5 proxy and click **Test** to verify the exit IP.
-5. On the **Browser Windows** page, click **Create Window**: choose a group (optional "Ungrouped") and proxy, enter name, optional `fpseed` (auto-generated if blank), timezone/language, tabs, and extra arguments. After creation, click **Start** to launch the browser and show "Running" plus exit IP.
-6. Supports closing processes and deleting environments (also cleans up the local profile directory).
-
-The settings page no longer offers the commercial Local API switch; keep CLI mode and manage the built-in API in the **Built-in API Mode** card (enabled by default).
-
-## HTTP API
-
-Except register/login/logout and `/healthz`, all endpoints require `Authorization: Bearer <token>`.
-
-| Method | Path | Description |
-| --- | --- | --- |
-| POST | `/api/auth/register` | Register and create a tenant; returns token + user |
-| POST | `/api/auth/login` | Log in |
-| POST | `/api/auth/logout` | Log out current session |
-| GET | `/api/me` | Current user and settings (`ysMode`, `ysPath`, `profilesDir`, `ysApiKey`) |
-| PUT | `/api/me/settings` | Save integration mode (`cli`/`api`), executable path, profiles directory, optional API Key |
-| GET/POST | `/api/groups` | Group list (sorted ascending, includes window count) / create |
-| PUT/DELETE | `/api/groups/{id}` | Update group (syncs environment group name) / delete (environments become ungrouped) |
-| GET/POST | `/api/accounts` | Account list / create (platform account records, tenant-isolated) |
-| PUT/DELETE | `/api/accounts/{id}` | Update / delete an account |
-| GET/POST | `/api/proxies` | Proxy list / create |
-| PUT/DELETE | `/api/proxies/{id}` | Update / delete (unbinds environments on delete) |
-| GET/POST | `/api/environments` | Tenant environment list / create or upsert by `(user_id, browserId)`; `mode` is `cli` or `api` |
-| PUT/DELETE | `/api/environments/{id}` | Update running state and exit IP / delete record |
-| PUT | `/api/environments/{id}/config` | Edit CLI environment name, group, proxy, `fpseed`, timezone/language, tabs, and extra args (does not change `profileDir`) |
-
-Key environment JSON fields: `mode`, `browserId`, `profileId`, `profileName`, `group*`, `proxyId`, `accountIds`, `tabs`, `status`, `lastIp`, `profileDir`, `fpseed`, `timezone`, `lang`, `acceptLang`, `extraArgs`.
-
-CLI-mode start/stop, exit-IP lookup, and directory cleanup all happen in the desktop app; the server only stores tenant-scoped configuration and records. Local API-mode browser operations are performed by the desktop app through the local YSBrowser Local API.
-
-## Tests
+## 构建与测试
 
 ```sh
 go test ./...
 go vet ./...
+go tool mygo i18n check -generated
 ```
 
-Coverage:
-
-- Server: authentication/sessions, tenant isolation, group CRUD (sorting, window counts, rename sync, delete unbinding, tenant isolation), proxy CRUD, API-mode environment synchronization, CLI-mode environment records (including group binding/validation), settings mode validation.
-- YSBrowser Local API client: pagination, environment create/start/stop, proxyConfig, error responses, top-level response parsing.
-- Desktop: `cli.go` argument assembly (`--user-data-dir`/`--fpseed`/timezone/language/`--chrome-version`/`--platformversion`/proxy/auth/tabs/extra args, no `--api-key`), version format validation and persistence, left-anchor scrolling/highlighting (Basic Settings/Fingerprint Settings/Region & Network/Advanced Settings), browser & system fingerprint section (kernel version, device, OS, UA preview/shuffle), default WebRTC leak-prevention argument and extra-argument override, extra-argument anti-override validation, CDP debug argument enabled for manual, batch, and API launches, `DevToolsActivePort` parsing/timeout, safe profile directory creation/cleanup, proxy exit-IP lookup (real local HTTP proxy + `Proxy-Authorization` verification).
-- Built-in API mode: `internal/browserapi` unit tests (auth, status, environment list, start/stop arguments, CDP fields `ws`/`http`/`cdpUrl`/`debugPort`, error status codes, proxy test, service shutdown); desktop integration tests (settings card enable/disable and config persistence, auto-reload on start, random Key generation, real HTTP calls to open/close/list/status/proxies/test, shared launch arguments and UI/server state sync, duplicate start/stop conflicts, CDP endpoint cleanup after close).
-- i18n: catalog validation (`mygo i18n check -generated`); desktop `TestLanguageSwitchChineseEnglish` covers login/main/environment list/settings/proxy/group/delete dialog Chinese/English switching, validation messages and dropdown options, and switching back to Chinese.
-- MyGo native UI (`ui.Tester`): register/login, form validation, settings save with fixed CLI mode (no commercial Local API switch), environment multi-select/select-all/indeterminate/select-all-after-filter/batch start/batch close/batch delete (confirm, cancel, close running first, server records and local profile cleanup)/clear selection, complete group management flow (add/edit/sort/copy/search/delete, environment binding/moving groups, environments become ungrouped after group deletion), proxy add/delete, complete CLI-mode flow (create profile → start with fake process capturing args → exit IP update → close → start again and delete), complete API-mode flow (mock YSBrowser service).
-
-Automated tests use a fake process to simulate launch (including writing a temporary `DevToolsActivePort`); the real modified YSbrowser was also verified separately: API open returns a CDP URL, Playwright `1.66.1` `connectOverCDP` connects and controls pages while preserving the environment proxy exit IP / timezone / language, with empty WebRTC candidates.
+Windows 打包产物位于 `dist/windows-amd64/`；`mygo.json` 的 `resources` 会把 `YSbrowser/Chrome-bin` 打进安装包，程序启动时若未配置 YSbrowser 路径会自动使用内置的 `Chrome-bin/YSbrowser.exe`。

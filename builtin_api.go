@@ -148,14 +148,13 @@ func cdpExposedHost(bindHost, requestHost string) string {
 	return defaultBuiltinAPIHost
 }
 
-// builtinAPIConfigPath keeps the local API settings beside the session file,
-// under the same test override directory.
+// builtinAPIConfigPath keeps the local API settings in the app config dir.
 func builtinAPIConfigPath() (string, error) {
-	sp, err := sessionPath()
+	dir, err := appConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(filepath.Dir(sp), "builtin-api.json"), nil
+	return filepath.Join(dir, "builtin-api.json"), nil
 }
 
 func loadBuiltinAPIConfig() (builtinAPIConfig, error) {

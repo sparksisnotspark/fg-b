@@ -3,7 +3,7 @@
   "appTitle": "FG-B 指纹浏览器管理",
   "appBrand": "FG-B 指纹浏览器",
   "appTaglineAuth": "多租户 · 独立指纹环境 · 代理管理",
-  "appTaglineHome": "多租户 · 每个环境独立 profile · 代理管理与指纹启动参数",
+  "appTaglineHome": "单机本地 · 每个环境独立 profile · 代理管理与指纹启动参数",
   "languageTitle": "界面语言",
   "languageHint": "选择桌面端界面与提示文字的语言，修改后立即生效。",
   "languageSystem": "跟随系统",
@@ -90,8 +90,8 @@
       }
     }
   },
-  "homeCurrentTenant": "当前租户",
-  "homeTenantInfo": "租户：{tenant} · 邮箱：{email}",
+  "homeCurrentTenant": "本地账号",
+  "homeTenantInfo": "账号：{tenant} · 邮箱：{email}",
   "settingsTitle": "YSBrowser 设置",
   "settingsServer": "当前服务器：{url}",
   "settingsModeCli": "命令行模式（魔改 YSbrowser）",
@@ -503,7 +503,7 @@
   "groupSortLabel": "排序 *",
   "groupSortHint": "说明：请输入数字，数字越小排序越靠前",
   "groupOwnerLabel": "归属用户 *",
-  "groupOwnerHint": "分组归属当前租户账号，不同租户的数据互相隔离。",
+  "groupOwnerHint": "分组归属本机账号，所有数据保存在本地数据库。",
   "envDetailTitle": "窗口详情",
   "envDetailWindowSection": "窗口信息",
   "envDetailProfileDir": "配置目录",

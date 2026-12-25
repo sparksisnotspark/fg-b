@@ -304,64 +304,8 @@ func (a *App) view() {
 	})
 	a.restore(c)
 	ui.Column().Style(rootStyle).Children(func() {
-		ui.Show(func() bool { return a.loggedIn.Get() }, func() {
-			a.mainView(c)
-		}, func() {
-			a.authView(c)
-		})
+		a.mainView(c)
 		a.dialogs(c)
-	})
-}
-
-func (a *App) authView(c *ui.Context) {
-	ui.Column().Style(
-		s.Width(s.Fill), s.Height(s.Fill),
-		s.Align(s.Center), s.Justify(s.Center), s.Padding(24),
-	).Children(func() {
-		ui.Column().Style(cardStyle).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-				ui.SelectNamed(a.languageChoice, languageOptions, a.languageOptionLabel).
-					Label(locales.LanguageTitle()).Style(s.Width(150))
-			})
-			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-				ui.Image(brandIcon).Style(s.Width(44), s.Height(44))
-				ui.Column().Style(s.Gap(2)).Children(func() {
-					ui.Text(locales.AppTitle()).Style(s.FontSize(19), s.FontWeight(s.Bold))
-					ui.Text(locales.AppTaglineAuth()).Style(mutedStyle)
-				})
-			})
-			field(locales.AuthServer(), a.serverURL, "http://127.0.0.1:8080", false)
-			ui.Show(func() bool { return a.authMode.Get() == "register" }, func() {
-				field(locales.AuthTenant(), a.tenantName, locales.AuthTenantPlaceholder(), false)
-			})
-			field(locales.AuthEmail(), a.email, "you@example.com", false)
-			field(locales.AuthPassword(), a.password, locales.AuthPasswordPlaceholder(), true)
-			errorText(a.authError)
-			ui.PrimaryButton(func() string {
-				if a.authBusy.Get() {
-					return locales.AuthBusy()
-				}
-				if a.authMode.Get() == "register" {
-					return locales.AuthRegister()
-				}
-				return locales.AuthLogin()
-			}).Disabled(func() bool { return a.authBusy.Get() }).OnClick(func() {
-				a.submitAuth(c)
-			}).Style(s.Width(s.Fill), primaryBtnStyle)
-			ui.Button(func() string {
-				if a.authMode.Get() == "register" {
-					return locales.AuthToLogin()
-				}
-				return locales.AuthToRegister()
-			}).Disabled(func() bool { return a.authBusy.Get() }).OnClick(func() {
-				if a.authMode.Peek() == "register" {
-					a.authMode.Set("login")
-				} else {
-					a.authMode.Set("register")
-				}
-				a.authError.Set("")
-			}).Style(s.Width(s.Fill), ghostBtnStyle)
-		})
 	})
 }
 
@@ -561,11 +505,6 @@ func (a *App) topBarView(c *ui.Context) {
 			})
 		})
 
-		ui.Show(func() bool { return !a.localMode }, func() {
-			ui.Button(locales.TopbarLogout()).Disabled(func() bool { return a.busy.Get() }).OnClick(func() {
-				a.logout(c)
-			}).Style(ghostBtnStyle)
-		})
 	})
 }
 
@@ -706,11 +645,6 @@ func (a *App) homeView(c *ui.Context) {
 						}
 						return ""
 					}).Style(mutedStyle)
-				})
-				ui.Show(func() bool { return !a.localMode }, func() {
-					ui.Button(locales.TopbarLogout()).Disabled(func() bool { return a.busy.Get() }).OnClick(func() {
-						a.logout(c)
-					}).Style(ghostBtnStyle)
 				})
 			})
 		})
@@ -1268,9 +1202,6 @@ func (a *App) settingsView(c *ui.Context) {
 			a.languageSettingsCard()
 			ui.Column().Style(panelCardStyle).Children(func() {
 				ui.Text(locales.SettingsTitle()).Style(s.FontSize(16), s.FontWeight(s.Bold))
-				ui.Text(func() string {
-					return locales.SettingsServer(a.serverURL.Get())
-				}).Style(mutedStyle)
 				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 					ui.Text(locales.SettingsModeCli()).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colText))
 					ui.Text(locales.SettingsModeFixedNote()).Style(mutedStyle)
@@ -1320,11 +1251,6 @@ func (a *App) settingsView(c *ui.Context) {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Text(locales.SettingsAccount()).Style(s.FontWeight(s.Semibold))
 					ui.Spacer()
-					ui.Show(func() bool { return !a.localMode }, func() {
-						ui.Button(locales.TopbarLogout()).Disabled(func() bool { return a.busy.Get() }).OnClick(func() {
-							a.logout(c)
-						}).Style(ghostBtnStyle)
-					})
 				})
 				ui.Text(func() string {
 					if u := a.user.Get(); u != nil {

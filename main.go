@@ -12,14 +12,13 @@ import (
 func main() {
 	app := NewApp()
 	app.builtinAPIDefaultOn = true
-	localServer, err := startLocalAppServer(app)
-	if err != nil {
-		log.Fatalf("start local mode: %v", err)
+	if err := app.initLocalBackend(); err != nil {
+		log.Fatalf("open local data: %v", err)
 	}
 	defer func() {
 		app.stopBuiltinAPIServer()
 		app.stopAllProcesses()
-		_ = localServer.Close()
+		app.closeLocalBackend()
 	}()
 	mygo.App.WhenReady(func() {
 		app.localeSetter = mygo.App.SetLocale

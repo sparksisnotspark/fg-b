@@ -21,9 +21,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"fg-b/internal/api"
 	"fg-b/internal/apitypes"
-	"fg-b/internal/store"
 	"fg-b/internal/ys"
 )
 
@@ -143,6 +141,40 @@ func newTestApp() *App {
 	return a
 }
 
+// gatedBackend wraps a Backend and blocks the first ListProxies call until
+// gate is closed, letting tests exercise overlapping refreshes.
+type gatedBackend struct {
+	Backend
+	gate       <-chan struct{}
+	started    chan<- struct{}
+	blockFirst sync.Once
+}
+
+func (g *gatedBackend) ListProxies(ctx context.Context) ([]apitypes.Proxy, error) {
+	first := false
+	g.blockFirst.Do(func() { first = true })
+	if first {
+		g.started <- struct{}{}
+		<-g.gate
+	}
+	return g.Backend.ListProxies(ctx)
+}
+
+// newLocalTestApp creates an app backed by a temp single-user local database.
+func newLocalTestApp(t *testing.T) *App {
+	t.Helper()
+	sessionDirOverride = t.TempDir()
+	t.Cleanup(func() { sessionDirOverride = "" })
+	a := NewApp()
+	a.SetExec(func(f func()) { f() })
+	if err := a.initLocalBackend(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.closeLocalBackend() })
+	a.needRestore = false
+	return a
+}
+
 func drain(tt *ui.Tester, cond func() bool) bool {
 	for range 20 {
 		tt.Frame()
@@ -153,51 +185,47 @@ func drain(tt *ui.Tester, cond func() bool) bool {
 	return false
 }
 
-func TestAuthViewValidationAndModeSwitch(t *testing.T) {
-	a := newTestApp()
+func TestLocalBackendInitAndPersistence(t *testing.T) {
+	sessionDirOverride = t.TempDir()
+	t.Cleanup(func() { sessionDirOverride = "" })
+
+	a := NewApp()
 	a.SetExec(func(f func()) { f() })
-	tt := ui.NewTester(a.view, 1000, 780)
+	if err := a.initLocalBackend(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(sessionDirOverride, "local.db")); err != nil {
+		t.Fatalf("local db missing: %v", err)
+	}
+	if u := a.user.Peek(); u == nil || u.ID != 1 {
+		t.Fatalf("local user not loaded: %+v", u)
+	}
+	tt := ui.NewTester(a.view, 1120, 900)
 	defer tt.Close()
-
-	if !tt.HasText("FG-B 指纹浏览器管理") || !tt.HasText("登录") {
-		t.Fatalf("auth view not shown: %v", tt.Texts())
+	tt.Frame()
+	if tt.HasText("登录") || tt.HasText("注册") || tt.HasText("退出登录") || tt.HasText("服务器地址") {
+		t.Fatalf("auth UI should not exist in single-user mode: %v", tt.Texts())
 	}
 
-	// Invalid server URL blocks the request before any network call.
-	a.serverURL.Set("ftp://bad")
-	a.email.Set("alice@example.com")
-	a.password.Set("password123")
-	if err := tt.Click("登录"); err != nil {
+	ctx := context.Background()
+	created, err := a.api.CreateProxy(ctx, apitypes.Proxy{Name: "Local proxy", Type: "http", Host: "127.0.0.1", Port: 8080})
+	if err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
-	if !tt.HasText("服务器地址需以 http:// 或 https:// 开头") {
-		t.Fatalf("missing URL validation error: %v", tt.Texts())
-	}
-
-	// Short password is rejected locally.
-	a.serverURL.Set("http://127.0.0.1:8080")
-	a.password.Set("short")
-	tt.Click("登录")
-	tt.Frame()
-	if !tt.HasText("密码至少 8 位") {
-		t.Fatalf("missing password validation error: %v", tt.Texts())
-	}
-
-	// Switching to register mode shows the tenant field and changes the button.
-	if err := tt.Click("没有账号？注册"); err != nil {
+	if err := a.closeLocalBackend(); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
-	if !tt.HasText("租户名称（可选）") || !tt.HasText("注册并登录") {
-		t.Fatalf("register mode not shown: %v", tt.Texts())
-	}
-	if err := tt.Click("已有账号？去登录"); err != nil {
+
+	// Reopening the same config dir keeps the data without any login step.
+	a2 := NewApp()
+	a2.SetExec(func(f func()) { f() })
+	if err := a2.initLocalBackend(); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
-	if !tt.HasText("登录") {
-		t.Fatalf("login mode not restored: %v", tt.Texts())
+	defer a2.closeLocalBackend()
+	proxies, err := a2.api.ListProxies(ctx)
+	if err != nil || len(proxies) != 1 || proxies[0].ID != created.ID || proxies[0].Name != "Local proxy" {
+		t.Fatalf("persisted proxies = %+v err=%v", proxies, err)
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("untracked reads: %v", u)
@@ -208,7 +236,6 @@ func TestMainViewRendersEnvironmentsProxiesSettings(t *testing.T) {
 	a := newTestApp()
 	u := apitypes.User{ID: 1, Email: "alice@example.com", TenantName: "Alice Co"}
 	a.user.Set(&u)
-	a.loggedIn.Set(true)
 	a.ysOnline.Set(true)
 	a.ysMessage.Set("YSBrowser 1.8.6 已连接 · 运行中 0")
 	pid := int64(7)
@@ -258,7 +285,7 @@ func TestMainViewRendersEnvironmentsProxiesSettings(t *testing.T) {
 	// Settings tab.
 	a.tab.Set(2)
 	tt.Frame()
-	for _, want := range []string{"YSBrowser 设置", "保存并刷新", "命令行模式（魔改 YSbrowser）", "YSbrowser 执行文件路径", "当前服务器：http://127.0.0.1:8080", "租户：Alice Co · 邮箱：alice@example.com"} {
+	for _, want := range []string{"YSBrowser 设置", "保存并刷新", "命令行模式（魔改 YSbrowser）", "YSbrowser 执行文件路径", "账号：Alice Co · 邮箱：alice@example.com"} {
 		if !tt.HasText(want) {
 			t.Errorf("missing %q in settings view: %v", want, tt.Texts())
 		}
@@ -272,7 +299,6 @@ func TestEnvGroupFilter(t *testing.T) {
 	a := newTestApp()
 	u := apitypes.User{ID: 1, Email: "alice@example.com", TenantName: "Alice Co"}
 	a.user.Set(&u)
-	a.loggedIn.Set(true)
 	a.ysOnline.Set(true)
 	a.appGroups.Set([]apitypes.Group{
 		{ID: 1, Name: "店铺A", Sort: 1},
@@ -415,7 +441,6 @@ func TestDialogsValidateForms(t *testing.T) {
 	a.modeIndex.Set(1) // API-mode dialog: groups/version/OS
 	u := apitypes.User{ID: 1, Email: "alice@example.com", TenantName: "Alice"}
 	a.user.Set(&u)
-	a.loggedIn.Set(true)
 	a.tab.Set(0)
 	tt := ui.NewTester(a.view, 1120, 780)
 	defer tt.Close()
@@ -531,7 +556,6 @@ func TestAddProxyLinkAutoFill(t *testing.T) {
 	a.SetExec(func(f func()) { f() })
 	u := apitypes.User{ID: 1, Email: "alice@example.com", TenantName: "Alice Co", YSMode: "cli"}
 	a.user.Set(&u)
-	a.loggedIn.Set(true)
 	tt := ui.NewTester(a.view, 1120, 1000)
 	defer tt.Close()
 	a.tab.Set(1)
@@ -563,7 +587,6 @@ func TestProxyMultiSelectBatchTestStatus(t *testing.T) {
 	a.SetExec(func(f func()) { f() })
 	u := apitypes.User{ID: 1, Email: "alice@example.com", TenantName: "Alice Co", YSMode: "cli"}
 	a.user.Set(&u)
-	a.loggedIn.Set(true)
 	proxies := []apitypes.Proxy{
 		{ID: 11, Name: "Good", Type: "http", Host: "good.test", Port: 8080},
 		{ID: 12, Name: "Bad", Type: "http", Host: "bad.test", Port: 8080},
@@ -672,7 +695,6 @@ func TestProxyBatchTestUsesGlobalForwarding(t *testing.T) {
 	a.SetExec(func(f func()) { f() })
 	u := apitypes.User{ID: 1, Email: "alice@example.com", TenantName: "Alice Co", YSMode: "cli"}
 	a.user.Set(&u)
-	a.loggedIn.Set(true)
 	inner := apitypes.Proxy{ID: 21, Name: "Inner", Type: "socks5", Host: "inner.test", Port: 1080}
 	outer := apitypes.Proxy{ID: 22, Name: "Outer", Type: "http", Host: "outer.test", Port: 8080}
 	a.applyProxies([]apitypes.Proxy{inner, outer})
@@ -731,63 +753,22 @@ func TestProxyConfigAndLabelHelpers(t *testing.T) {
 	}
 }
 
-// TestFullUILoginAndProxyFlow runs the desktop UI against a real fg-b HTTP
-// server (in-process) with synchronous action execution.
-func TestFullUILoginAndProxyFlow(t *testing.T) {
-	sessionDirOverride = t.TempDir()
-	t.Cleanup(func() { sessionDirOverride = "" })
-
-	st, err := store.Open(filepath.Join(t.TempDir(), "api.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(api.New(st))
-	t.Cleanup(func() {
-		srv.Close()
-		st.Close()
-	})
-
-	a := NewApp()
-	a.needRestore = false
-	a.SetExec(func(f func()) { f() })
-	a.serverURL.Set(srv.URL)
+// TestLocalUIProxyFlow runs the single-user desktop UI with synchronous
+// action execution: no login, add and delete a proxy.
+func TestLocalUIProxyFlow(t *testing.T) {
+	a := newLocalTestApp(t)
 	tt := ui.NewTester(a.view, 1120, 780)
 	defer tt.Close()
+	tt.Frame()
 
-	// Register through the UI.
-	if err := tt.Click("没有账号？注册"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	a.tenantName.Set("测试租户")
-	a.email.Set("alice@example.com")
-	a.password.Set("password123")
-	tt.Frame()
-	if err := tt.Click("注册并登录"); err != nil {
-		t.Fatal(err)
-	}
-	if !drain(tt, func() bool { return a.loggedIn.Peek() && !a.busy.Peek() }) {
-		t.Fatalf("login did not finish; authError=%q", a.authError.Peek())
-	}
-	if !tt.HasText("测试租户 · alice@example.com") {
-		t.Fatalf("main view not shown after login: %v", tt.Texts())
-	}
-	if u := a.user.Peek(); u == nil || u.Email != "alice@example.com" {
-		t.Fatalf("user not set: %+v", u)
-	}
-	// No YS API key yet: offline hint is shown, not a failure.
-	if !a.ysOnline.Peek() || a.ysMessage.Peek() == "" {
-		// ysOnline stays false when key is missing
+	if !tt.HasText("本地模式 · local@fg-b.local") {
+		t.Fatalf("main view not shown: %v", tt.Texts())
 	}
 	if a.ysOnline.Peek() {
 		t.Fatalf("ysOnline should be false without API key")
 	}
 	if !tt.HasText("未配置 YSbrowser 可执行文件路径，请到「设置」填写") {
 		t.Fatalf("missing offline hint: %v", tt.Texts())
-	}
-	// Session persisted.
-	if sf, err := loadSession(); err != nil || sf.Token == "" || sf.ServerURL != srv.URL {
-		t.Fatalf("session not saved: %+v err=%v", sf, err)
 	}
 
 	// Switch to proxies tab and add a proxy through the dialog.
@@ -836,22 +817,6 @@ func TestFullUILoginAndProxyFlow(t *testing.T) {
 	if !drain(tt, func() bool { return tt.HasText("共 0 个代理") }) {
 		t.Fatalf("deleted proxy still listed: %v", tt.Texts())
 	}
-
-	// Logout clears session and returns to the auth view.
-	a.tab.Set(2)
-	tt.Frame()
-	if err := tt.Click("退出登录"); err != nil {
-		t.Fatal(err)
-	}
-	if !drain(tt, func() bool { return !a.loggedIn.Peek() }) {
-		t.Fatalf("logout did not return to auth view")
-	}
-	if tt.HasText("测试租户 · alice@example.com") {
-		t.Fatalf("main view still shown after logout")
-	}
-	if sf, err := loadSession(); err == nil && sf.Token != "" {
-		t.Fatalf("session still on disk after logout: %+v", sf)
-	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("untracked reads: %v", u)
 	}
@@ -861,18 +826,7 @@ func TestFullUILoginAndProxyFlow(t *testing.T) {
 // browser open/close, creation and deletion through the UI against the real
 // fg-b server and a mock YSBrowser local service.
 func TestEnvironmentLifecycleWithMockYS(t *testing.T) {
-	sessionDirOverride = t.TempDir()
-	t.Cleanup(func() { sessionDirOverride = "" })
-
-	st, err := store.Open(filepath.Join(t.TempDir(), "api.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(api.New(st))
-	t.Cleanup(func() {
-		srv.Close()
-		st.Close()
-	})
+	a := newLocalTestApp(t)
 
 	mock := &mockYS{}
 	mock.envs = []ys.Environment{{
@@ -885,29 +839,16 @@ func TestEnvironmentLifecycleWithMockYS(t *testing.T) {
 	t.Cleanup(mockSrv.Close)
 
 	ctx := context.Background()
-	cl := newClient(srv.URL, "")
-	auth, err := cl.Register(ctx, "alice@example.com", "password123", "Alice")
+	u, err := a.api.UpdateSettings(ctx, "api", "ys-key", `C:\YSBrowser\YSBrowser.exe`, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	cl.SetToken(auth.Token)
-	u, err := cl.UpdateSettings(ctx, "api", "ys-key", `C:\YSBrowser\YSBrowser.exe`, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := cl.CreateProxy(ctx, apitypes.Proxy{
+	a.applyUser(u)
+	if _, err := a.api.CreateProxy(ctx, apitypes.Proxy{
 		Name: "US-1", Type: "http", Host: "us.proxy.test", Port: 8080, Username: "user", Password: "pass",
 	}); err != nil {
 		t.Fatal(err)
 	}
-
-	a := NewApp()
-	a.needRestore = false
-	a.SetExec(func(f func()) { f() })
-	a.api = cl
-	a.serverURL.Set(srv.URL)
-	a.applyUser(u)
-	a.loggedIn.Set(true)
 	a.ysFactory = func(key string) *ys.Client {
 		c := ys.NewClient(key)
 		c.BaseURL = mockSrv.URL
@@ -935,7 +876,7 @@ func TestEnvironmentLifecycleWithMockYS(t *testing.T) {
 	if !tt.HasText("shop-us-01") || !tt.HasText("代理：US-1") {
 		t.Fatalf("environment view incomplete: %v", tt.Texts())
 	}
-	recs, err := cl.ListEnvironments(ctx)
+	recs, err := a.api.ListEnvironments(ctx)
 	if err != nil || len(recs) != 1 || recs[0].ProxyID == nil || recs[0].ProxyName != "US-1" {
 		t.Fatalf("server records: %+v err=%v", recs, err)
 	}
@@ -972,7 +913,7 @@ func TestEnvironmentLifecycleWithMockYS(t *testing.T) {
 		t.Fatalf("open state not shown: %v", tt.Texts())
 	}
 	if !drain(tt, func() bool {
-		rs, err := cl.ListEnvironments(ctx)
+		rs, err := a.api.ListEnvironments(ctx)
 		return err == nil && len(rs) == 1 && rs[0].Status == 1 && rs[0].LastIP == "86.133.133.88"
 	}) {
 		t.Fatalf("server environment state not updated: %+v", recs)
@@ -992,7 +933,7 @@ func TestEnvironmentLifecycleWithMockYS(t *testing.T) {
 		t.Fatalf("mock close calls: %v", mock.closed)
 	}
 	if !drain(tt, func() bool {
-		rs, err := cl.ListEnvironments(ctx)
+		rs, err := a.api.ListEnvironments(ctx)
 		return err == nil && len(rs) == 1 && rs[0].Status == 0
 	}) {
 		t.Fatalf("server environment state not updated after close")
@@ -1049,7 +990,7 @@ func TestEnvironmentLifecycleWithMockYS(t *testing.T) {
 		t.Fatalf("mock delete calls: %v", mock.deleted)
 	}
 	if !drain(tt, func() bool {
-		rs, err := cl.ListEnvironments(ctx)
+		rs, err := a.api.ListEnvironments(ctx)
 		return err == nil && len(rs) == 1 && rs[0].BrowserID != 3240519
 	}) {
 		t.Fatalf("server record not deleted")
@@ -1172,33 +1113,8 @@ func TestGroupFormValidationAndCopyNames(t *testing.T) {
 }
 
 func TestGroupManagementUI(t *testing.T) {
-	sessionDirOverride = t.TempDir()
-	t.Cleanup(func() { sessionDirOverride = "" })
-
-	st, err := store.Open(filepath.Join(t.TempDir(), "api.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(api.New(st))
-	t.Cleanup(func() {
-		srv.Close()
-		st.Close()
-	})
+	a := newLocalTestApp(t)
 	ctx := context.Background()
-	cl := newClient(srv.URL, "")
-	auth, err := cl.Register(ctx, "groups@example.com", "password123", "Groups Co")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cl.SetToken(auth.Token)
-
-	a := NewApp()
-	a.needRestore = false
-	a.SetExec(func(f func()) { f() })
-	a.api = cl
-	a.serverURL.Set(srv.URL)
-	a.applyUser(auth.User)
-	a.loggedIn.Set(true)
 
 	tt := ui.NewTester(a.view, 1360, 860)
 	defer tt.Close()
@@ -1221,7 +1137,7 @@ func TestGroupManagementUI(t *testing.T) {
 		}
 		tt.Frame()
 		if !tt.HasText("分组名称 *") || !tt.HasText("排序 *") || !tt.HasText("归属用户 *") ||
-			!tt.HasText("说明：请输入数字，数字越小排序越靠前") || !tt.HasText("groups@example.com") {
+			!tt.HasText("说明：请输入数字，数字越小排序越靠前") || !tt.HasText("local@fg-b.local") {
 			t.Fatalf("add group dialog not shown correctly: %v", tt.Texts())
 		}
 		a.gName.Set(name)
@@ -1380,11 +1296,11 @@ func TestGroupManagementUI(t *testing.T) {
 	}) {
 		t.Fatalf("delete group failed: groups=%+v envs=%+v", a.appGroups.Peek(), a.envs.Peek())
 	}
-	serverGroups, err := cl.ListGroups(ctx)
+	serverGroups, err := a.api.ListGroups(ctx)
 	if err != nil || len(serverGroups) != 2 {
 		t.Fatalf("server groups after delete: %+v err=%v", serverGroups, err)
 	}
-	recs, err := cl.ListEnvironments(ctx)
+	recs, err := a.api.ListEnvironments(ctx)
 	if err != nil || len(recs) != 1 || recs[0].GroupID != 0 || recs[0].GroupName != "" {
 		t.Fatalf("server env not ungrouped: %+v err=%v", recs, err)
 	}
@@ -1396,67 +1312,33 @@ func TestGroupManagementUI(t *testing.T) {
 // Saving settings again while a slow refresh of the previous mode is still
 // running must not drop the new refresh or let the old mode's error win.
 func TestRefreshKeepsLatestModeWhenBusy(t *testing.T) {
-	sessionDirOverride = t.TempDir()
-	t.Cleanup(func() { sessionDirOverride = "" })
-
-	st, err := store.Open(filepath.Join(t.TempDir(), "api.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler := api.New(st)
-	gate := make(chan struct{})
-	var releaseOnce sync.Once
-	release := func() { releaseOnce.Do(func() { close(gate) }) }
-	defer release()
-	started := make(chan struct{}, 1)
-	var blockFirst sync.Once
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && r.URL.Path == "/api/proxies" {
-			first := false
-			blockFirst.Do(func() { first = true })
-			if first {
-				started <- struct{}{}
-				<-gate
-			}
-		}
-		handler.ServeHTTP(w, r)
-	}))
-	t.Cleanup(func() {
-		release()
-		srv.Close()
-		st.Close()
-	})
-
+	a := newLocalTestApp(t)
 	ctx := context.Background()
-	cl := newClient(srv.URL, "")
-	auth, err := cl.Register(ctx, "race@example.com", "password123", "Race Co")
-	if err != nil {
+	if _, err := a.api.UpdateSettings(ctx, "api", "dummy-key", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	cl.SetToken(auth.Token)
-	if _, err := cl.UpdateSettings(ctx, "api", "dummy-key", "", ""); err != nil {
-		t.Fatal(err)
-	}
-	proxy, err := cl.CreateProxy(ctx, apitypes.Proxy{Name: "US-1", Type: "http", Host: "us.proxy.test", Port: 8080})
+	proxy, err := a.api.CreateProxy(ctx, apitypes.Proxy{Name: "US-1", Type: "http", Host: "us.proxy.test", Port: 8080})
 	if err != nil {
 		t.Fatal(err)
 	}
 	profilesRoot := t.TempDir()
 	exePath := `C:\YSbrowser\YSbrowser.exe`
-	if _, err := cl.UpsertEnvironment(ctx, apitypes.Environment{
+	if _, err := a.api.UpsertEnvironment(ctx, apitypes.Environment{
 		Mode: "cli", BrowserID: 1700000000100, ProfileID: "local-race", ProfileName: "race-env",
 		ProxyID: &proxy.ID, ProfileDir: filepath.Join(profilesRoot, "race-env"),
 		Timezone: "Asia/Shanghai", Lang: "zh-CN",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	me, err := cl.Me(ctx)
+	me, err := a.api.Me(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	a := NewApp()
-	a.needRestore = false
+	gate := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(gate) }) }
+	defer release()
+	started := make(chan struct{}, 1)
 	var asyncWG sync.WaitGroup
 	a.SetExec(func(f func()) {
 		asyncWG.Add(1)
@@ -1465,10 +1347,8 @@ func TestRefreshKeepsLatestModeWhenBusy(t *testing.T) {
 			f()
 		}()
 	})
-	a.api = cl
-	a.serverURL.Set(srv.URL)
+	a.api = &gatedBackend{Backend: a.api, gate: gate, started: started}
 	a.applyUser(me)
-	a.loggedIn.Set(true)
 	var viewCtx *ui.Context
 	tt := ui.NewTester(func() {
 		viewCtx = ui.Current()
@@ -1588,37 +1468,19 @@ func builtinAPIRequest(t *testing.T, method, url, key string, body any) (int, ma
 }
 
 func TestBuiltinAPIMode(t *testing.T) {
-	sessionDirOverride = t.TempDir()
-	t.Cleanup(func() { sessionDirOverride = "" })
-
-	st, err := store.Open(filepath.Join(t.TempDir(), "api.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(api.New(st))
-	t.Cleanup(func() {
-		srv.Close()
-		st.Close()
-	})
-
+	a := newLocalTestApp(t)
 	ctx := context.Background()
-	cl := newClient(srv.URL, "")
-	auth, err := cl.Register(ctx, "builtin@example.com", "password123", "Builtin Co")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cl.SetToken(auth.Token)
 	profilesRoot := t.TempDir()
 	exePath := `C:\YSbrowser\YSbrowser.exe`
-	if _, err := cl.UpdateSettings(ctx, "cli", "", exePath, profilesRoot); err != nil {
+	if _, err := a.api.UpdateSettings(ctx, "cli", "", exePath, profilesRoot); err != nil {
 		t.Fatal(err)
 	}
-	proxy, err := cl.CreateProxy(ctx, apitypes.Proxy{Name: "US-1", Type: "http", Host: "us.proxy.test", Port: 8080, Username: "u", Password: "p"})
+	proxy, err := a.api.CreateProxy(ctx, apitypes.Proxy{Name: "US-1", Type: "http", Host: "us.proxy.test", Port: 8080, Username: "u", Password: "p"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	profileDir := filepath.Join(profilesRoot, "api-env")
-	savedEnv, err := cl.UpsertEnvironment(ctx, apitypes.Environment{
+	savedEnv, err := a.api.UpsertEnvironment(ctx, apitypes.Environment{
 		Mode: "cli", BrowserID: 1700000000200, ProfileID: "local-api-env", ProfileName: "api-env",
 		ProxyID: &proxy.ID, Tabs: "https://example.com", ProfileDir: profileDir,
 		FPSeed: "seed-api", Timezone: "Asia/Tokyo", Lang: "ja-JP", AcceptLang: "ja-JP,ja",
@@ -1626,17 +1488,11 @@ func TestBuiltinAPIMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	me, err := cl.Me(ctx)
+	me, err := a.api.Me(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	a := newTestApp()
-	a.SetExec(func(f func()) { f() })
-	a.api = cl
-	a.serverURL.Set(srv.URL)
 	a.applyUser(me)
-	a.loggedIn.Set(true)
 	a.ysOnline.Set(true)
 	runner := &fakeProcRunner{}
 	a.startProc = runner.start
@@ -1758,7 +1614,7 @@ func TestBuiltinAPIMode(t *testing.T) {
 	}) {
 		t.Fatalf("UI env state not updated after API open: %+v", a.envs.Peek())
 	}
-	recs, err := cl.ListEnvironments(ctx)
+	recs, err := a.api.ListEnvironments(ctx)
 	if err != nil || len(recs) != 1 || recs[0].Status != 1 || recs[0].LastIP != "203.0.113.9" {
 		t.Fatalf("server env state after open = %+v err=%v", recs, err)
 	}
@@ -1797,7 +1653,7 @@ func TestBuiltinAPIMode(t *testing.T) {
 	if !drain(tt, func() bool { return len(a.envs.Peek()) == 1 && a.envs.Peek()[0].Status == 0 }) {
 		t.Fatalf("UI env state not updated after API close: %+v", a.envs.Peek())
 	}
-	if recs, _ = cl.ListEnvironments(ctx); len(recs) != 1 || recs[0].Status != 0 {
+	if recs, _ = a.api.ListEnvironments(ctx); len(recs) != 1 || recs[0].Status != 0 {
 		t.Fatalf("server env state after close = %+v", recs)
 	}
 	status, body = builtinAPIRequest(t, http.MethodPost, base+"/api/browser/close/"+strconv.FormatInt(savedEnv.ID, 10), apiKey, nil)
@@ -1885,7 +1741,6 @@ func TestSettingsShowsFixedCLIModeOnly(t *testing.T) {
 	a := newTestApp()
 	u := apitypes.User{ID: 1, Email: "alice@example.com", TenantName: "Alice Co", YSMode: "cli"}
 	a.user.Set(&u)
-	a.loggedIn.Set(true)
 	a.ysOnline.Set(true)
 	a.ysMessage.Set("命令行模式就绪 · chrome.exe")
 	a.tab.Set(2)
@@ -1922,7 +1777,6 @@ func TestSettingsPathBrowseButtons(t *testing.T) {
 	a.SetExec(func(f func()) { f() })
 	u := apitypes.User{ID: 1, Email: "alice@example.com", TenantName: "Alice Co", YSMode: "cli", YSPath: `C:\old\chrome.exe`, ProfilesDir: `C:\old\profiles`}
 	a.user.Set(&u)
-	a.loggedIn.Set(true)
 	a.ysPath.Set(u.YSPath)
 	a.profilesDir.Set(u.ProfilesDir)
 	a.tab.Set(2)
@@ -1988,40 +1842,18 @@ func TestSettingsPathBrowseButtons(t *testing.T) {
 }
 
 func TestGlobalLaunchConfigDialogAndPersist(t *testing.T) {
-	sessionDirOverride = t.TempDir()
-	t.Cleanup(func() { sessionDirOverride = "" })
-	st, err := store.Open(filepath.Join(t.TempDir(), "api.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(api.New(st))
-	t.Cleanup(func() {
-		srv.Close()
-		st.Close()
-	})
+	a := newLocalTestApp(t)
 	ctx := context.Background()
-	cl := newClient(srv.URL, "")
-	auth, err := cl.Register(ctx, "launchcfg@example.com", "password123", "Launch Co")
+	proxy, err := a.api.CreateProxy(ctx, apitypes.Proxy{Name: "JP-Outer", Type: "http", Host: "jp.proxy.test", Port: 8080})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cl.SetToken(auth.Token)
-	proxy, err := cl.CreateProxy(ctx, apitypes.Proxy{Name: "JP-Outer", Type: "http", Host: "jp.proxy.test", Port: 8080})
+	me, err := a.api.Me(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	me, err := cl.Me(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	a := newTestApp()
-	a.SetExec(func(f func()) { f() })
-	a.api = cl
-	a.serverURL.Set(srv.URL)
 	a.applyUser(me)
 	a.applyProxies([]apitypes.Proxy{proxy})
-	a.loggedIn.Set(true)
 	a.tab.Set(0)
 
 	tt := ui.NewTester(a.view, 1200, 800)
@@ -2060,7 +1892,7 @@ func TestGlobalLaunchConfigDialogAndPersist(t *testing.T) {
 	if !a.launchSwitch.Peek() {
 		t.Fatalf("launch switch should be on")
 	}
-	persisted, err := cl.Me(ctx)
+	persisted, err := a.api.Me(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2100,7 +1932,7 @@ func TestGlobalLaunchConfigDialogAndPersist(t *testing.T) {
 	if !drain(tt, func() bool { return !a.launchCfg.Peek().Enabled && !a.launchSwitch.Peek() }) {
 		t.Fatalf("switch off not saved: %v", tt.Texts())
 	}
-	persisted, err = cl.Me(ctx)
+	persisted, err = a.api.Me(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2256,7 +2088,6 @@ func TestBuiltinAPIModeDefaultOn(t *testing.T) {
 
 	// The main-window top bar shows both the CLI mode badge and the
 	// built-in API badge while the service is running next to CLI mode.
-	a.loggedIn.Set(true)
 	tt := ui.NewTester(a.view, 1120, 900)
 	defer tt.Close()
 	tt.Frame()
@@ -2278,35 +2109,29 @@ func TestBuiltinAPIModeDefaultOn(t *testing.T) {
 	}
 }
 
-// The interface language selector switches every native UI string (including
-// MyGo controls and validation messages) between Simplified Chinese and
-// English, before and after signing in.
+// The interface language selector switches every native UI string between
+// Simplified Chinese and English.
 func TestLanguageSwitchChineseEnglish(t *testing.T) {
-	sessionDirOverride = t.TempDir()
-	t.Cleanup(func() { sessionDirOverride = "" })
-
-	a := newTestApp()
+	a := newLocalTestApp(t)
 	tt := ui.NewTester(a.view, 1120, 900)
 	defer tt.Close()
 	a.localeSetter = func(tag string) { tt.SetLocale(tag) }
 	tt.Frame()
 
-	// Auth page starts in Simplified Chinese with the language selector.
-	if !tt.HasExactText("简体中文") || !tt.HasText("FG-B 指纹浏览器管理") || !tt.HasText("服务器地址") || !tt.HasText("登录") {
-		t.Fatalf("auth page default language wrong: %v", tt.Texts())
+	// Local single-user UI starts in Simplified Chinese.
+	if !tt.HasText("首页") || !tt.HasText("浏览器窗口") || !tt.HasText("系统设置") {
+		t.Fatalf("default language wrong: %v", tt.Texts())
 	}
-	a.email.Set("alice@example.com")
-	a.password.Set("short")
-	tt.Frame()
-	if err := tt.Click("登录"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("密码至少 8 位") {
-		t.Fatalf("Chinese validation message missing: %v", tt.Texts())
+	if tt.HasText("登录") || tt.HasText("服务器地址") {
+		t.Fatalf("auth UI should not exist in single-user mode: %v", tt.Texts())
 	}
 
-	// Switch to English on the auth page.
+	// Switch to English from the settings language selector.
+	a.tab.Set(2)
+	tt.Frame()
+	if !tt.HasExactText("简体中文") {
+		t.Fatalf("language selector should show Simplified Chinese: %v", tt.Texts())
+	}
 	if err := tt.Click("界面语言"); err != nil {
 		t.Fatal(err)
 	}
@@ -2321,30 +2146,11 @@ func TestLanguageSwitchChineseEnglish(t *testing.T) {
 	if a.languageChoice.Peek() != "en" {
 		t.Fatalf("language choice = %q, want en", a.languageChoice.Peek())
 	}
-	for _, want := range []string{"FG-B Fingerprint Browser Manager", "Multi-tenant · Isolated fingerprint profiles · Proxy management", "Server URL", "Email", "Password", "Sign in", "No account? Register", "Language"} {
-		if !tt.HasText(want) {
-			t.Fatalf("English auth page missing %q: %v", want, tt.Texts())
-		}
-	}
-	for _, unwanted := range []string{"服务器地址", "租户名称（可选）", "密码至少 8 位", "没有账号？注册"} {
-		if tt.HasText(unwanted) {
-			t.Fatalf("Chinese auth text %q still shown in English: %v", unwanted, tt.Texts())
-		}
-	}
-	// Switching language clears the old-language error message.
-	if err := tt.Click("Sign in"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("Password must be at least 8 characters") {
-		t.Fatalf("English validation message missing: %v", tt.Texts())
-	}
 
-	// Signed-in UI in English.
+	// Main UI in English.
 	u := apitypes.User{ID: 1, Email: "alice@example.com", TenantName: "Alice Co"}
 	pid := int64(7)
 	a.user.Set(&u)
-	a.loggedIn.Set(true)
 	a.ysOnline.Set(true)
 	a.ysMessage.Set("CLI mode ready · chrome.exe")
 	a.proxies.Set([]apitypes.Proxy{{ID: 7, Name: "US-1", Type: "http", Host: "us.proxy.test", Port: 8080, Username: "u"}})
@@ -2354,7 +2160,7 @@ func TestLanguageSwitchChineseEnglish(t *testing.T) {
 	})
 	a.tab.Set(0)
 	tt.Frame()
-	for _, want := range []string{"Home", "Browser profiles", "Groups", "Proxies", "Settings", "Sign out", "CLI mode", "Create profile", "All groups", "Search environments", "All", "Running", "Stopped", "2 environments", "Environment", "Group", "Status", "Fingerprint", "Last exit IP", "Actions", "env-us", "env-none", "Proxy: US-1", "Proxy: None", "Last exit IP: 1.2.3.4", "Ungrouped", "Start", "Close", "Edit", "Delete"} {
+	for _, want := range []string{"Home", "Browser profiles", "Groups", "Proxies", "Settings", "CLI mode", "Create profile", "All groups", "Search environments", "All", "Running", "Stopped", "2 environments", "Environment", "Group", "Status", "Fingerprint", "Last exit IP", "Actions", "env-us", "env-none", "Proxy: US-1", "Proxy: None", "Last exit IP: 1.2.3.4", "Ungrouped", "Start", "Close", "Edit", "Delete"} {
 		if !tt.HasText(want) {
 			t.Fatalf("English environment view missing %q: %v", want, tt.Texts())
 		}
@@ -2412,7 +2218,7 @@ func TestLanguageSwitchChineseEnglish(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Group name *", "Sort order *", "Enter a number; smaller numbers appear first.", "Owner *", "Groups belong to the current tenant account. Data is isolated between tenants.", "Cancel", "OK"} {
+	for _, want := range []string{"Group name *", "Sort order *", "Enter a number; smaller numbers appear first.", "Owner *", "Groups belong to the local account; all data is stored in the local database.", "Cancel", "OK"} {
 		if !tt.HasText(want) {
 			t.Fatalf("English group dialog missing %q: %v", want, tt.Texts())
 		}
@@ -2465,38 +2271,17 @@ func TestLanguageSwitchChineseEnglish(t *testing.T) {
 // The browser-profile list supports per-row selection, select all over the
 // visible rows (with mixed state), clearing, and batch start/close.
 func TestEnvironmentBatchSelectionAndActions(t *testing.T) {
-	sessionDirOverride = t.TempDir()
-	t.Cleanup(func() { sessionDirOverride = "" })
-
-	st, err := store.Open(filepath.Join(t.TempDir(), "api.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(api.New(st))
-	t.Cleanup(func() {
-		srv.Close()
-		st.Close()
-	})
+	a := newLocalTestApp(t)
 	ctx := context.Background()
-	cl := newClient(srv.URL, "")
-	auth, err := cl.Register(ctx, "batch@example.com", "password123", "Batch Co")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cl.SetToken(auth.Token)
 	profilesRoot := t.TempDir()
 	exePath := `C:\YSbrowser\YSbrowser.exe`
-	if _, err := cl.UpdateSettings(ctx, "cli", "", exePath, profilesRoot); err != nil {
-		t.Fatal(err)
-	}
-	me, err := cl.Me(ctx)
-	if err != nil {
+	if _, err := a.api.UpdateSettings(ctx, "cli", "", exePath, profilesRoot); err != nil {
 		t.Fatal(err)
 	}
 	names := []string{"env-a", "env-b", "env-c"}
 	ids := make(map[string]int64, len(names))
 	for i, name := range names {
-		saved, err := cl.UpsertEnvironment(ctx, apitypes.Environment{
+		saved, err := a.api.UpsertEnvironment(ctx, apitypes.Environment{
 			Mode: "cli", BrowserID: int64(1700000000300 + i), ProfileID: "p-" + name, ProfileName: name,
 			ProfileDir: filepath.Join(profilesRoot, name), Timezone: "Asia/Shanghai", Lang: "zh-CN",
 		})
@@ -2505,17 +2290,15 @@ func TestEnvironmentBatchSelectionAndActions(t *testing.T) {
 		}
 		ids[name] = saved.ID
 	}
-
-	a := newTestApp()
-	a.SetExec(func(f func()) { f() })
-	a.api = cl
-	a.serverURL.Set(srv.URL)
+	me, err := a.api.Me(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	a.applyUser(me)
-	a.loggedIn.Set(true)
 	a.ysOnline.Set(true)
 	runner := &fakeProcRunner{}
 	a.startProc = runner.start
-	records, err := cl.ListEnvironments(ctx)
+	records, err := a.api.ListEnvironments(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2583,7 +2366,7 @@ func TestEnvironmentBatchSelectionAndActions(t *testing.T) {
 	if !strings.Contains(joined, "env-a") || !strings.Contains(joined, "env-b") || strings.Contains(joined, "env-c") {
 		t.Fatalf("unexpected batch start args: %v", args)
 	}
-	recs, _ := cl.ListEnvironments(ctx)
+	recs, _ := a.api.ListEnvironments(ctx)
 	statusByID := map[int64]int{}
 	for _, r := range recs {
 		statusByID[r.ID] = r.Status
@@ -2623,7 +2406,7 @@ func TestEnvironmentBatchSelectionAndActions(t *testing.T) {
 	}) {
 		t.Fatalf("batch close did not finish: envs=%+v procs=%v", a.envs.Peek(), a.procs.ids())
 	}
-	recs, _ = cl.ListEnvironments(ctx)
+	recs, _ = a.api.ListEnvironments(ctx)
 	statusByID = map[int64]int{}
 	for _, r := range recs {
 		statusByID[r.ID] = r.Status
@@ -2739,7 +2522,7 @@ func TestEnvironmentBatchSelectionAndActions(t *testing.T) {
 	if len(allProcs) != 3 || !allProcs[2].wasKilled() {
 		t.Fatalf("running selected env not stopped before delete: procs=%d", len(allProcs))
 	}
-	recsAfterDelete, err := cl.ListEnvironments(ctx)
+	recsAfterDelete, err := a.api.ListEnvironments(ctx)
 	if err != nil || len(recsAfterDelete) != 1 || recsAfterDelete[0].ProfileName != "env-c" {
 		t.Fatalf("server records after batch delete = %+v err=%v", recsAfterDelete, err)
 	}
@@ -2760,27 +2543,9 @@ func TestEnvironmentBatchSelectionAndActions(t *testing.T) {
 }
 
 func TestCLIEnvironmentLifecycle(t *testing.T) {
-	sessionDirOverride = t.TempDir()
-	t.Cleanup(func() { sessionDirOverride = "" })
-
-	st, err := store.Open(filepath.Join(t.TempDir(), "api.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(api.New(st))
-	t.Cleanup(func() {
-		srv.Close()
-		st.Close()
-	})
-
+	a := newLocalTestApp(t)
 	ctx := context.Background()
-	cl := newClient(srv.URL, "")
-	auth, err := cl.Register(ctx, "cli@example.com", "password123", "CLI Co")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cl.SetToken(auth.Token)
-	proxy, err := cl.CreateProxy(ctx, apitypes.Proxy{
+	proxy, err := a.api.CreateProxy(ctx, apitypes.Proxy{
 		Name: "US-1", Type: "http", Host: "us.proxy.test", Port: 8080, Username: "user", Password: "pass",
 	})
 	if err != nil {
@@ -2790,13 +2555,6 @@ func TestCLIEnvironmentLifecycle(t *testing.T) {
 	profilesRoot := t.TempDir()
 	exePath := `C:\YSbrowser\YSbrowser.exe`
 
-	a := NewApp()
-	a.needRestore = false
-	a.SetExec(func(f func()) { f() })
-	a.api = cl
-	a.serverURL.Set(srv.URL)
-	a.applyUser(auth.User)
-	a.loggedIn.Set(true)
 	runner := &fakeProcRunner{}
 	a.startProc = runner.start
 	lookupCalls := 0
@@ -2839,7 +2597,7 @@ func TestCLIEnvironmentLifecycle(t *testing.T) {
 	if !drain(tt, func() bool { return !a.busy.Peek() && a.ysOnline.Peek() }) {
 		t.Fatalf("save/refresh did not finish: msg=%q err=%q", a.ysMessage.Peek(), a.settingsError.Peek())
 	}
-	me, err := cl.Me(ctx)
+	me, err := a.api.Me(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2877,7 +2635,7 @@ func TestCLIEnvironmentLifecycle(t *testing.T) {
 	if proxy.ID == 0 || proxy.Host != "us2.proxy.test" || proxy.Port != 9090 || proxy.Username != "user" || proxy.Password != "pass" {
 		t.Fatalf("proxy not updated: %+v", proxy)
 	}
-	serverProxies, err := cl.ListProxies(ctx)
+	serverProxies, err := a.api.ListProxies(ctx)
 	if err != nil || len(serverProxies) != 1 || serverProxies[0].Name != "US-1-edited" || serverProxies[0].Host != "us2.proxy.test" || serverProxies[0].Port != 9090 {
 		t.Fatalf("proxy update not persisted: %+v err=%v", serverProxies, err)
 	}
@@ -2983,7 +2741,7 @@ func TestCLIEnvironmentLifecycle(t *testing.T) {
 	if st, err := os.Stat(row.ProfileDir); err != nil || !st.IsDir() {
 		t.Fatalf("profile dir not created: %v", err)
 	}
-	recs, err := cl.ListEnvironments(ctx)
+	recs, err := a.api.ListEnvironments(ctx)
 	if err != nil || len(recs) != 1 || recs[0].Mode != "cli" || recs[0].FPSeed != "seed-1" ||
 		recs[0].ProfileDir != row.ProfileDir || recs[0].ProxyName != "US-1-edited" ||
 		recs[0].BrowserVersion != "148" || recs[0].PlatformVersion != "15.0.0" {
@@ -3032,7 +2790,7 @@ func TestCLIEnvironmentLifecycle(t *testing.T) {
 		row.BrowserVersion != "149" || row.PlatformVersion != "10.0.0" {
 		t.Fatalf("unexpected CLI row after edit: %+v", row)
 	}
-	recs, err = cl.ListEnvironments(ctx)
+	recs, err = a.api.ListEnvironments(ctx)
 	if err != nil || len(recs) != 1 || recs[0].ProfileName != "cli-shop-2" || recs[0].FPSeed != "seed-2" ||
 		recs[0].Timezone != "Europe/London" || recs[0].Lang != "en-US" || recs[0].AcceptLang != "en-US,en" ||
 		recs[0].Tabs != "https://edited.example.com" || recs[0].ExtraArgs != "--window-size=1440,900" ||
@@ -3090,7 +2848,7 @@ func TestCLIEnvironmentLifecycle(t *testing.T) {
 		t.Fatalf("running state not rendered: %v", tt.Texts())
 	}
 	if !drain(tt, func() bool {
-		rs, err := cl.ListEnvironments(ctx)
+		rs, err := a.api.ListEnvironments(ctx)
 		return err == nil && len(rs) == 1 && rs[0].Status == 1 && rs[0].LastIP == "203.0.113.9"
 	}) {
 		t.Fatalf("server state not updated after start")
@@ -3110,7 +2868,7 @@ func TestCLIEnvironmentLifecycle(t *testing.T) {
 		t.Fatalf("process was not killed on close")
 	}
 	if !drain(tt, func() bool {
-		rs, err := cl.ListEnvironments(ctx)
+		rs, err := a.api.ListEnvironments(ctx)
 		return err == nil && len(rs) == 1 && rs[0].Status == 0
 	}) {
 		t.Fatalf("server state not updated after close")
@@ -3149,7 +2907,7 @@ func TestCLIEnvironmentLifecycle(t *testing.T) {
 		t.Fatalf("profile dir was not removed: %v", err)
 	}
 	if !drain(tt, func() bool {
-		rs, err := cl.ListEnvironments(ctx)
+		rs, err := a.api.ListEnvironments(ctx)
 		return err == nil && len(rs) == 0
 	}) {
 		t.Fatalf("server record not deleted")

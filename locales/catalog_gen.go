@@ -70,13 +70,13 @@ func (msgs Messages) AppTaglineAuth() string {
 	return Catalog.Format(msgs.locale, "appTaglineAuth", nil)
 }
 
-// AppTaglineHome says "多租户 · 每个环境独立 profile · 代理管理与指纹启动参数"
+// AppTaglineHome says "单机本地 · 每个环境独立 profile · 代理管理与指纹启动参数"
 // in the language the app shows.
 func AppTaglineHome() string {
 	return i18n.Say(func(l string) string { return In(l).AppTaglineHome() })
 }
 
-// AppTaglineHome says "多租户 · 每个环境独立 profile · 代理管理与指纹启动参数"
+// AppTaglineHome says "单机本地 · 每个环境独立 profile · 代理管理与指纹启动参数"
 // in the language of msgs.
 func (msgs Messages) AppTaglineHome() string {
 	return Catalog.Format(msgs.locale, "appTaglineHome", nil)
@@ -826,25 +826,25 @@ func (msgs Messages) HomeYsConnected(version string, running int) string {
 	return Catalog.Format(msgs.locale, "homeYsConnected", map[string]any{"version": version, "running": running})
 }
 
-// HomeCurrentTenant says "当前租户"
+// HomeCurrentTenant says "本地账号"
 // in the language the app shows.
 func HomeCurrentTenant() string {
 	return i18n.Say(func(l string) string { return In(l).HomeCurrentTenant() })
 }
 
-// HomeCurrentTenant says "当前租户"
+// HomeCurrentTenant says "本地账号"
 // in the language of msgs.
 func (msgs Messages) HomeCurrentTenant() string {
 	return Catalog.Format(msgs.locale, "homeCurrentTenant", nil)
 }
 
-// HomeTenantInfo says "租户：{tenant} · 邮箱：{email}"
+// HomeTenantInfo says "账号：{tenant} · 邮箱：{email}"
 // in the language the app shows.
 func HomeTenantInfo(tenant string, email string) string {
 	return i18n.Say(func(l string) string { return In(l).HomeTenantInfo(tenant, email) })
 }
 
-// HomeTenantInfo says "租户：{tenant} · 邮箱：{email}"
+// HomeTenantInfo says "账号：{tenant} · 邮箱：{email}"
 // in the language of msgs.
 func (msgs Messages) HomeTenantInfo(tenant string, email string) string {
 	return Catalog.Format(msgs.locale, "homeTenantInfo", map[string]any{"tenant": tenant, "email": email})
@@ -4114,13 +4114,13 @@ func (msgs Messages) GroupOwnerLabel() string {
 	return Catalog.Format(msgs.locale, "groupOwnerLabel", nil)
 }
 
-// GroupOwnerHint says "分组归属当前租户账号，不同租户的数据互相隔离。"
+// GroupOwnerHint says "分组归属本机账号，所有数据保存在本地数据库。"
 // in the language the app shows.
 func GroupOwnerHint() string {
 	return i18n.Say(func(l string) string { return In(l).GroupOwnerHint() })
 }
 
-// GroupOwnerHint says "分组归属当前租户账号，不同租户的数据互相隔离。"
+// GroupOwnerHint says "分组归属本机账号，所有数据保存在本地数据库。"
 // in the language of msgs.
 func (msgs Messages) GroupOwnerHint() string {
 	return Catalog.Format(msgs.locale, "groupOwnerHint", nil)
