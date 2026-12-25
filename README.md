@@ -2,18 +2,34 @@
 
 纯 Go 桌面客户端（**MyGo native UI**）+ 本地 SQLite 单用户存储。免登录、免服务器，开箱即用；用于管理魔改版 YSbrowser 的指纹环境、代理、分组与平台账号。
 
+> 当前仅支持命令行（CLI）模式，并与内建 API 服务同时运行，无需切换。设置页只保存 CLI 配置；数据库中残留的 `ys_mode` / `api` 分支与 `internal/ys` 仅用于兼容旧版数据，不再提供商业版 Local API 模式入口。
+>
 > 多租户版本（租户 API + 管理后台 + 多租户客户端）在私有仓库单独维护，不在本仓库中。
 
 ## 功能
 
-- **浏览器窗口**：命令行模式拉起魔改版 YSbrowser（`selfshore/YSbrowser` / `yuese-code/YSbrowser`，入口通常为 `YSbrowser.exe` 或 `chrome.exe`），每个环境独立 `--user-data-dir`，指纹与代理全部通过命令行参数传入。
-- **分组管理**：窗口分组增删改查、排序、复制、搜索；分组窗口数实时统计；重命名同步环境分组，删除分组后环境自动变为未分组。
-- **账号管理**：记录平台账号（账号类型、用户名、密码、邮箱、手机号、平台 UID、主页、2FA 密钥、恢复邮箱、备注），支持绑定到环境。
-- **代理管理**：HTTP / SOCKS5 代理增删改查、粘贴 `协议://主机:端口:账号:密码` 自动解析、经代理测试出口 IP。
-- **指纹设置**：`fpseed`、时区、语言、`--chrome-version`、`--platformversion`、User Agent 预览。
-- **WebRTC 防泄漏**：默认附加 `--webrtc-ip-handling-policy=disable_non_proxied_udp`，可在附加启动参数中显式覆盖。
-- **CDP**：启动环境自动附加 `--remote-debugging-port=0`，从 profile 的 `DevToolsActivePort` 读取调试端口。
-- **内建 API 模式**：桌面端内置本机 HTTP 服务（默认 `127.0.0.1:54033`，`X-API-Key` 鉴权），可用外部脚本查看环境、启停浏览器、测试代理；配置保存在配置目录的 `builtin-api.json`。
+- **浏览器窗口（CLI）**：直接拉起魔改版 YSbrowser（`selfshore/YSbrowser` / `yuese-code/YSbrowser`，入口通常为 `YSbrowser.exe` 或 `chrome.exe`），每个环境使用独立 `--user-data-dir`，指纹与代理通过命令行参数传入。
+  - 环境启动前会清理旧的 `DevToolsActivePort` 文件，避免误连残留进程。
+  - 退出桌面端时会结束本实例拉起的全部浏览器进程并关闭代理中继。
+- **分组管理**：窗口分组增删改查、排序、复制、搜索；分组窗口数实时统计（仅统计 CLI 环境）；重命名同步环境分组，删除分组后环境自动变为未分组。
+- **账号管理**：记录平台账号（账号类型、用户名、密码、邮箱、手机号、平台 UID、主页、2FA 密钥、恢复邮箱、备注），支持一个环境绑定多个账号（多对多关联，删除环境或账号时自动清理关联关系）。
+- **代理管理与代理链**：
+  - HTTP / SOCKS5 代理增删改查、粘贴 `协议://主机:端口:账号:密码` 自动解析、出口 IP 与归属地测试（直连测试不依赖 YSbrowser API Key）。
+  - 支持全局外层转发（系统代理或指定代理）。开启后通过本机回环 SOCKS5 中继（`127.0.0.1` 随机端口）把「环境代理 → 外层代理」串联成链，并处理代理认证；环境代理测试也会按当前代理链检测。
+- **指纹设置**：`fpseed`（`--fpseed`）、时区（`--timezone`）、语言（`--lang` / `--accept-lang`）、`--chrome-version`、`--platformversion`、User Agent 预览与随机指纹生成。
+- **附加参数与启动项**：支持自定义附加启动参数与启动标签页 URL；禁止在附加参数中覆盖 `--user-data-dir`、`--proxy-server`、`--remote-debugging-port`、`--fpseed` 等托管参数。全局支持禁图（`--blink-settings=imagesEnabled=false`）与额外启动页 URL。
+- **WebRTC 防泄漏**：默认附加原生参数 `--webrtc-ip-handling-policy=disable_non_proxied_udp`（禁非代理 UDP 直连）；环境使用代理时（含全局外层代理的本地中继）同时附加 YSbrowser 的 `--webrtc-ip-policy=proxy`（ICE 只走代理路径，代理失败不回退直连）。两者可在附加启动参数中分别用 `--webrtc-ip-handling-policy` / `--webrtc-ip-policy` 显式覆盖。直连（无代理）环境不附加 `--webrtc-ip-policy=proxy`，避免禁掉直连 WebRTC 联网。
+- **CDP**：启动环境固定附加 `--remote-debugging-port=0`（系统自动分配空闲回环端口），从 profile 目录的 `DevToolsActivePort` 文件读取调试端口与 WS 路径。
+- **内建 API 模式**：桌面端内置本机 HTTP 服务，默认首次启动自动开启并生成随机 API Key，监听 `127.0.0.1:54033`（刻意避开商业版 YSbrowser Local API 的 `54032`）。可在设置页启停、修改监听端口、查看 API Key、开启远程访问（`allowRemote`，绑定非回环地址）。配置保存在配置目录的 `builtin-api.json`。
+  - 接口（除 `/healthz` 外均需请求头 `X-API-Key`）：
+    - `GET /healthz`：存活检查（免鉴权）
+    - `GET /api/status`：服务版本、运行中浏览器数、运行时长
+    - `GET /api/environments`：环境列表与运行状态
+    - `POST /api/browser/open`：按 `environmentId` 或 `browserId` 启动环境（已运行时返回 409）
+    - `POST /api/browser/connect`：为已通过桌面端启动的运行中环境获取 CDP 连接信息
+    - `POST /api/browser/close`、`POST /api/browser/close/{id}`：关闭环境
+    - `POST /api/proxies/test`：测试代理出口 IP 与归属地
+  - **CDP 票据转发**：`open` / `connect` 返回的 `ws` / `http` / `cdpUrl` 指向内建 API 端口的 `/cdp/{ticket}` 地址，而不是浏览器真实调试端口。票据 1 分钟内有效，仅支持 `/json/version` 发现与 WebSocket 升级（升级成功即消费），拒绝携带 `Origin` 头的请求，由服务端反代到本机 `127.0.0.1` 真实 CDP，避免向外暴露调试端口或 API Key。
 - **多语言**：简体中文 / English，设置页切换立即生效。
 
 ## 运行
@@ -25,31 +41,42 @@ go tool mygo dev     # 开发运行
 go tool mygo build   # 打包到 dist/<os>-<arch>/
 ```
 
-首次使用：进入「系统设置」填写 `YSbrowser.exe`（或 `chrome.exe`）路径与可选的 profiles 根目录（留空使用默认目录），点击「保存并刷新」。
+首次使用：进入「系统设置」填写 `YSbrowser.exe`（或 `chrome.exe`）路径与可选的 Profiles 根目录（留空使用默认目录 `%APPDATA%\fg-b\profiles`），点击「保存并刷新」。若未填写执行文件路径且安装包内置了内核，程序会自动探测使用安装目录下的 `Chrome-bin/YSbrowser.exe`（或 `chrome.exe`）。
+
+> 指纹私有参数（`--fpseed`、`--chrome-version`、`--platformversion` 等）依赖魔改版 YSbrowser 内核；普通 `chrome.exe` 无法提供完整指纹修改效果。
 
 ## 本地数据
 
-所有数据保存在本机配置目录的单用户 SQLite 数据库，无需登录：
+所有数据保存在本机配置目录的单用户 SQLite 数据库（WAL 模式、开启外键约束），无需登录：
 
 ```
-%APPDATA%\fg-b\local.db          # 窗口、分组、代理、账号、设置（Windows）
-%APPDATA%\fg-b\builtin-api.json  # 内建 API 配置与 API Key
+%APPDATA%\fg-b\local.db          # 窗口、分组、代理、账号、环境-账号绑定、设置（Windows）
+%APPDATA%\fg-b\builtin-api.json  # 内建 API 配置与 API Key（明文保存）
+%APPDATA%\fg-b\profiles\         # 默认浏览器 profile 根目录（未自定义 Profiles 根目录时）
 ```
 
-- 从旧版内嵌多租户本地模式升级时，首次启动会自动把 `local.db` 迁移为单用户 schema，保留本地账号数据。
-- 浏览器 profile 目录由设置项 `Profiles 根目录` 决定，留空时使用默认 profiles 目录。
+其他系统路径为 `os.UserConfigDir()/fg-b/`（如 Linux 下 `~/.config/fg-b/`）。
+
+- 从旧版内嵌多租户本地模式升级时，若检测到 `users` 表和带 `user_id` 的旧 `groups` 表，首次启动会在事务中自动迁移为单用户 schema：优先取 `local@fg-b.local`（不存在则取首个用户）的设置、分组、代理、账号、环境与绑定关系，迁移完成后清理临时改名的 `legacy_*` 旧表。
+- 浏览器 profile 目录由设置项 `Profiles 根目录` 决定，留空时使用上述默认 profiles 目录。
+- **安全提示**：账号密码、2FA 密钥、代理密码均明文存储在 `local.db` 中，请妥善保管本机数据文件。内建 API 远程访问仅使用明文 HTTP，在非可信网络开启 `allowRemote` 有凭据泄露风险。
 
 ## 目录结构
 
 ```
-main.go, app.go, view.go, cli.go            桌面端 UI 与浏览器进程管理
-localbackend.go                             单用户本地 SQLite 数据层
-browser_runtime.go, builtin_api.go          内建 API 服务与共享启停核心
-proxyrelay.go, cdprelay.go                  代理中继与 CDP 转发
-internal/browserapi/                        内建本机 API 服务端
-internal/ys/                                命令行模式启动器（含历史 Local API 客户端）
+main.go, app.go, view.go, i18n.go           桌面端入口、UI 状态/业务逻辑与界面视图
+cli.go, browser_runtime.go                  CLI 进程管理、启动参数拼装、共享启停核心与全局代理链解析
+env_selection.go, proxy_selection.go        环境与代理选择辅助逻辑
+localbackend.go                             单用户本地 SQLite 数据层与旧多租户库迁移
+builtin_api.go                              内建 API 生命周期管理、鉴权配置与 Controller 实现
+internal/browserapi/                        内建本机 HTTP API 服务端
+cdprelay.go                                 CDP 一次性票据签发与 WebSocket 反向代理
+proxyrelay.go                               本机回环 SOCKS5 代理链中继（串联环境代理与外层代理）
+kernel_path.go, config_dir.go               内置内核路径探测与本机配置目录
+internal/ys/                                历史 Local API 客户端与启动器（仅旧数据兼容，主流程不走这里）
 internal/apitypes/                          前后端共享 JSON 类型
 locales/                                    多语言目录与生成的 catalog
+scripts/test_cdp_baidu.py                   通过内建 API 启动环境并用 Playwright 连接 CDP 截图的验证脚本
 ```
 
 ## 构建与测试
@@ -60,4 +87,4 @@ go vet ./...
 go tool mygo i18n check -generated
 ```
 
-Windows 打包产物位于 `dist/windows-amd64/`；`mygo.json` 的 `resources` 会把 `YSbrowser/Chrome-bin` 打进安装包，程序启动时若未配置 YSbrowser 路径会自动使用内置的 `Chrome-bin/YSbrowser.exe`。
+Windows 打包产物位于 `dist/windows-amd64/`。`mygo.json` 的 `resources` 会把 `YSbrowser/Chrome-bin` 打进安装包；该内核目录已在 `.gitignore` 中忽略，需要自行准备并放置到仓库根目录下，仓库本身不附带内核二进制。

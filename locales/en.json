@@ -307,7 +307,7 @@
   "envFPSeedPlaceholder": "e.g. shop-us-01",
   "envExtraArgsLabel": "Extra launch flags (optional)",
   "envCliHint": "Each launch automatically passes its own --user-data-dir plus --fpseed, --timezone, --lang, --accept-lang, --chrome-version, --platformversion and proxy flags. No API key is needed.",
-  "envWebRTCHint": "Adds --webrtc-ip-handling-policy=disable_non_proxied_udp by default so WebRTC cannot bypass the proxy and leak your real IP. If you really need WebRTC, override it in Extra launch flags with --webrtc-ip-handling-policy=default.",
+  "envWebRTCHint": "Adds --webrtc-ip-handling-policy=disable_non_proxied_udp by default, plus --webrtc-ip-policy=proxy when a proxy is used, so WebRTC cannot bypass the proxy and leak your real IP. To allow WebRTC, explicitly override these flags in Extra launch flags.",
   "envBillingNote": "Note: YSBrowser bills per environment created.",
   "envRandomFingerprint": "Randomize fingerprint configuration",
   "envTabBasic": "Basic",

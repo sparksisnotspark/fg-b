@@ -3718,13 +3718,13 @@ func (msgs Messages) EnvCliHint() string {
 	return Catalog.Format(msgs.locale, "envCliHint", nil)
 }
 
-// EnvWebRTCHint says "默认附加 --webrtc-ip-handling-policy=disable_non_proxied_udp，防止 WebRTC 绕过代理泄露真实 IP…"
+// EnvWebRTCHint says "默认附加 --webrtc-ip-handling-policy=disable_non_proxied_udp，环境使用代理时同时附加 --webrtc-ip-poli…"
 // in the language the app shows.
 func EnvWebRTCHint() string {
 	return i18n.Say(func(l string) string { return In(l).EnvWebRTCHint() })
 }
 
-// EnvWebRTCHint says "默认附加 --webrtc-ip-handling-policy=disable_non_proxied_udp，防止 WebRTC 绕过代理泄露真实 IP…"
+// EnvWebRTCHint says "默认附加 --webrtc-ip-handling-policy=disable_non_proxied_udp，环境使用代理时同时附加 --webrtc-ip-poli…"
 // in the language of msgs.
 func (msgs Messages) EnvWebRTCHint() string {
 	return Catalog.Format(msgs.locale, "envWebRTCHint", nil)

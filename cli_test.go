@@ -42,6 +42,7 @@ func TestBuildCLIArgs(t *testing.T) {
 		"--chrome-version=148",
 		"--platformversion=15.0.0",
 		defaultWebRTCPolicyArg,
+		defaultWebRTCProxyPolicyArg,
 		"--proxy-server=http://us.proxy.test:8080",
 		"--proxy-auth=u:p",
 		"https://a.example.com",
@@ -79,9 +80,13 @@ func TestBuildCLIArgs(t *testing.T) {
 	}
 
 	// WebRTC leak protection is on by default and can be overridden explicitly
-	// through extra launch flags.
+	// through extra launch flags. YSbrowser's fail-closed proxy policy is only
+	// added when an effective proxy (or local relay) is used.
 	if !slices.Contains(noProxy, defaultWebRTCPolicyArg) {
 		t.Errorf("default WebRTC protection missing without proxy: %v", noProxy)
+	}
+	if slices.Contains(noProxy, defaultWebRTCProxyPolicyArg) || slices.Contains(noProxy, "--webrtc-ip-policy=proxy") {
+		t.Errorf("proxy-only WebRTC policy should be omitted without proxy: %v", noProxy)
 	}
 	override := buildCLIArgs(envRow{ProfileDir: "/p", ExtraArgs: "--webrtc-ip-handling-policy=default"}, proxy)
 	if slices.Contains(override, defaultWebRTCPolicyArg) {
@@ -90,8 +95,21 @@ func TestBuildCLIArgs(t *testing.T) {
 	if !slices.Contains(override, "--webrtc-ip-handling-policy=default") {
 		t.Errorf("WebRTC override missing: %v", override)
 	}
+	if !slices.Contains(override, defaultWebRTCProxyPolicyArg) {
+		t.Errorf("proxy policy should still default when only native policy is overridden: %v", override)
+	}
+	proxyOverride := buildCLIArgs(envRow{ProfileDir: "/p", ExtraArgs: "--webrtc-ip-policy=disabled"}, proxy)
+	if slices.Contains(proxyOverride, defaultWebRTCProxyPolicyArg) {
+		t.Errorf("proxy-only WebRTC policy should be omitted when overridden: %v", proxyOverride)
+	}
+	if !slices.Contains(proxyOverride, "--webrtc-ip-policy=disabled") || !slices.Contains(proxyOverride, defaultWebRTCPolicyArg) {
+		t.Errorf("proxy WebRTC override result unexpected: %v", proxyOverride)
+	}
 	if err := validateExtraArgs("--webrtc-ip-handling-policy=default"); err != nil {
 		t.Errorf("WebRTC override should be allowed in extra args: %v", err)
+	}
+	if err := validateExtraArgs("--webrtc-ip-policy=disabled"); err != nil {
+		t.Errorf("--webrtc-ip-policy override should be allowed in extra args: %v", err)
 	}
 
 	if !slices.Contains(args, "--remote-debugging-port=0") {

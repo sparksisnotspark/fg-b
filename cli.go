@@ -203,11 +203,18 @@ func proxyServerURL(p apitypes.Proxy) string {
 
 // defaultWebRTCPolicyArg stops WebRTC from gathering candidates over
 // non-proxied UDP, which would otherwise bypass --proxy-server and expose the
-// machine's real public/local IP. Tested against the bundled Chromium 154
-// YSbrowser build: --force-webrtc-ip-handling-policy and --webrtc-ip-policy
-// had no effect there, while this command-line pref switch removed all
-// candidates. Users who need WebRTC can override it in extraArgs.
+// machine's real public IP. Verified via CDP on the bundled Chromium 154
+// YSbrowser build: Chromium's default policy still returned real srflx
+// candidates with an unreachable proxy, while this switch yielded none.
 const defaultWebRTCPolicyArg = "--webrtc-ip-handling-policy=disable_non_proxied_udp"
+
+// defaultWebRTCProxyPolicyArg is YSbrowser's fail-closed ICE policy: WebRTC
+// only uses proxy paths and never falls back to direct connections. It is
+// only applied when a proxy (or local relay) is used, because with a direct
+// connection it would block all ICE candidates. Verified via CDP on the
+// bundled 154 build (--webrtc-ip-policy=proxy with an unreachable proxy
+// produced zero candidates). Users can override it in extraArgs.
+const defaultWebRTCProxyPolicyArg = "--webrtc-ip-policy=proxy"
 
 // hasWebRTCPolicyOverride reports whether extraArgs already sets the WebRTC
 // IP handling policy, in which case the default protection is left out.
@@ -215,6 +222,18 @@ func hasWebRTCPolicyOverride(extra []string) bool {
 	for _, tok := range extra {
 		lower := strings.ToLower(tok)
 		if lower == "--webrtc-ip-handling-policy" || strings.HasPrefix(lower, "--webrtc-ip-handling-policy=") {
+			return true
+		}
+	}
+	return false
+}
+
+// hasWebRTCProxyPolicyOverride reports whether extraArgs already sets
+// YSbrowser's --webrtc-ip-policy switch.
+func hasWebRTCProxyPolicyOverride(extra []string) bool {
+	for _, tok := range extra {
+		lower := strings.ToLower(tok)
+		if lower == "--webrtc-ip-policy" || strings.HasPrefix(lower, "--webrtc-ip-policy=") {
 			return true
 		}
 	}
@@ -261,6 +280,9 @@ func buildCLIArgsWithConfig(r envRow, proxy *apitypes.Proxy, opt launchFlags) []
 	extra := splitArgs(r.ExtraArgs)
 	if !hasWebRTCPolicyOverride(extra) {
 		args = append(args, defaultWebRTCPolicyArg)
+	}
+	if proxy != nil && !hasWebRTCProxyPolicyOverride(extra) {
+		args = append(args, defaultWebRTCProxyPolicyArg)
 	}
 	if opt.disableImages {
 		args = append(args, "--blink-settings=imagesEnabled=false")

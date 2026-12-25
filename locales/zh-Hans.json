@@ -470,7 +470,7 @@
   "envFPSeedPlaceholder": "例如：shop-us-01",
   "envExtraArgsLabel": "附加启动参数（可选）",
   "envCliHint": "启动时自动传入独立的 --user-data-dir，以及 --fpseed、--timezone、--lang、--accept-lang、--chrome-version、--platformversion 和代理参数，无需 API Key。",
-  "envWebRTCHint": "默认附加 --webrtc-ip-handling-policy=disable_non_proxied_udp，防止 WebRTC 绕过代理泄露真实 IP；如确需 WebRTC，可在「附加启动参数」中写 --webrtc-ip-handling-policy=default 覆盖。",
+  "envWebRTCHint": "默认附加 --webrtc-ip-handling-policy=disable_non_proxied_udp，环境使用代理时同时附加 --webrtc-ip-policy=proxy，防止 WebRTC 绕过代理泄露真实 IP；如确需 WebRTC，可在「附加启动参数」中显式覆盖这两个参数。",
   "envBillingNote": "提示：创建环境时 YSBrowser 会按创建条数计费。",
   "envRandomFingerprint": "一键随机生成指纹配置",
   "envTabBasic": "基础设置",
