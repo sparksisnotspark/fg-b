@@ -107,6 +107,35 @@ type Status struct {
 	UptimeSeconds   float64 `json:"uptimeSeconds"`
 }
 
+// ArrangeRequest positions or minimizes running local browser windows.
+// An empty EnvironmentIDs slice targets every running CLI environment.
+type ArrangeRequest struct {
+	EnvironmentIDs []int64 `json:"environmentIds,omitempty"`
+	Mode           string  `json:"mode,omitempty"`
+	X              *int    `json:"x,omitempty"`
+	Y              *int    `json:"y,omitempty"`
+	Width          *int    `json:"width,omitempty"`
+	Height         *int    `json:"height,omitempty"`
+	Cols           *int    `json:"cols,omitempty"`
+	GapX           *int    `json:"gapX,omitempty"`
+	GapY           *int    `json:"gapY,omitempty"`
+	OffsetX        *int    `json:"offsetX,omitempty"`
+	OffsetY        *int    `json:"offsetY,omitempty"`
+}
+
+type WindowRectInfo struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+	W int `json:"w"`
+	H int `json:"h"`
+}
+
+type ArrangeResult struct {
+	Arranged int              `json:"arranged"`
+	Matched  int              `json:"matched"`
+	Rects    []WindowRectInfo `json:"rects"`
+}
+
 // Controller is what the API server drives; the desktop app implements it
 // with its command-line browser launcher.
 type Controller interface {
@@ -114,6 +143,7 @@ type Controller interface {
 	OpenBrowser(ctx context.Context, req OpenRequest) (OpenResult, error)
 	CloseBrowser(ctx context.Context, req OpenRequest) (CloseResult, error)
 	TestProxy(ctx context.Context, req ProxyTestRequest) (ProxyTestResult, error)
+	ArrangeWindows(ctx context.Context, req ArrangeRequest) (ArrangeResult, error)
 	RunningBrowsers() int
 }
 
@@ -253,6 +283,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST /api/browser/close", s.auth(s.handleClose))
 	mux.Handle("POST /api/browser/close/{id}", s.auth(s.handleClose))
 	mux.Handle("POST /api/proxies/test", s.auth(s.handleProxyTest))
+	mux.Handle("POST /api/browser/arrange", s.auth(s.handleArrange))
 	return mux
 }
 
@@ -373,6 +404,39 @@ func (s *Server) handleProxyTest(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeControllerError(w, err)
 		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleArrange(w http.ResponseWriter, r *http.Request) {
+	var req ArrangeRequest
+	// Empty body is allowed (defaults to arranging all running windows); unknown
+	// JSON fields and trailing values are still rejected.
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		if !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, locales.ApiErrInvalidJSON(err.Error()))
+			return
+		}
+	} else if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, locales.ApiErrSingleObject())
+		return
+	}
+	for _, id := range req.EnvironmentIDs {
+		if id <= 0 {
+			writeError(w, http.StatusBadRequest, locales.ApiErrSelectorPositive())
+			return
+		}
+	}
+	res, err := s.ctrl.ArrangeWindows(r.Context(), req)
+	if err != nil {
+		writeControllerError(w, err)
+		return
+	}
+	if res.Rects == nil {
+		res.Rects = []WindowRectInfo{}
 	}
 	writeJSON(w, http.StatusOK, res)
 }

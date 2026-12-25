@@ -680,6 +680,7 @@ func (a *App) envsView(c *ui.Context) {
 					Disabled(func() bool { return !a.ysOnline.Get() || a.busy.Get() }).
 					OnClick(func() { a.batchStartSelected(c) })
 				ui.Button(locales.EnvBatchClose()).Style(ghostBtnStyle).OnClick(func() { a.batchCloseSelected(c) })
+				ui.Button(locales.ArrButton()).Style(ghostBtnStyle).OnClick(func() { a.openArrangeDialog() })
 				ui.Button(locales.EnvBatchDelete()).Style(dangerBtnStyle).OnClick(func() { a.askDeleteSelectedEnvs() })
 				ui.Button(locales.EnvClearSelection()).Style(linkBtnStyle).OnClick(func() { a.clearEnvSelection() })
 			})
@@ -1570,6 +1571,7 @@ func (a *App) accountFormField(label string, sig *ui.Signal[string], placeholder
 }
 
 func (a *App) dialogs(c *ui.Context) {
+	a.arrangeDialog(c)
 	ui.Dialog(a.showEnvDialog, func(panel ui.Element) {
 		panel.Style(s.Width(780), s.MaxWidth(780), s.Height(680), s.Padding(0), s.BorderWidth(0), s.Background(colWhite))
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(0)).Children(func() {

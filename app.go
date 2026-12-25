@@ -222,6 +222,20 @@ type App struct {
 	lStartURL        *ui.Signal[string]
 	launchError      *ui.Signal[string]
 
+	// window arrangement dialog
+	showArrangeDialog *ui.Signal[bool]
+	arrMode           *ui.Signal[string]
+	arrX0             *ui.Signal[string]
+	arrY0             *ui.Signal[string]
+	arrW              *ui.Signal[string]
+	arrH              *ui.Signal[string]
+	arrCols           *ui.Signal[string]
+	arrGapX           *ui.Signal[string]
+	arrGapY           *ui.Signal[string]
+	arrOffsetX        *ui.Signal[string]
+	arrOffsetY        *ui.Signal[string]
+	arrError          *ui.Signal[string]
+
 	// group dialog
 	showGroupDialog  *ui.Signal[bool]
 	groupDialogTitle *ui.Signal[string]
@@ -360,6 +374,19 @@ func NewApp() *App {
 		lDisableImages:   ui.NewSignal(false),
 		lStartURL:        ui.NewSignal(""),
 		launchError:      ui.NewSignal(""),
+
+		showArrangeDialog: ui.NewSignal(false),
+		arrMode:           ui.NewSignal(winLayoutAutoGrid),
+		arrX0:             ui.NewSignal("20"),
+		arrY0:             ui.NewSignal("20"),
+		arrW:              ui.NewSignal("800"),
+		arrH:              ui.NewSignal("600"),
+		arrCols:           ui.NewSignal("3"),
+		arrGapX:           ui.NewSignal("20"),
+		arrGapY:           ui.NewSignal("20"),
+		arrOffsetX:        ui.NewSignal("60"),
+		arrOffsetY:        ui.NewSignal("50"),
+		arrError:          ui.NewSignal(""),
 
 		showGroupDialog:  ui.NewSignal(false),
 		groupDialogTitle: ui.NewSignal(""),

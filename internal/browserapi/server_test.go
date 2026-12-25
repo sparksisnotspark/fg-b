@@ -21,7 +21,9 @@ type fakeController struct {
 	proxyErr  error
 	opened    []OpenRequest
 	closed    []OpenRequest
-	proxyReqs []ProxyTestRequest
+	proxyReqs  []ProxyTestRequest
+	arrangeErr error
+	arrangeReqs []ArrangeRequest
 }
 
 func (f *fakeController) ListEnvironments(context.Context) ([]Environment, error) {
@@ -69,6 +71,19 @@ func (f *fakeController) TestProxy(_ context.Context, req ProxyTestRequest) (Pro
 		return ProxyTestResult{}, f.proxyErr
 	}
 	return ProxyTestResult{IP: "198.51.100.7", Location: "Tokyo, JP"}, nil
+}
+
+func (f *fakeController) ArrangeWindows(_ context.Context, req ArrangeRequest) (ArrangeResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.arrangeReqs = append(f.arrangeReqs, req)
+	if f.arrangeErr != nil {
+		return ArrangeResult{}, f.arrangeErr
+	}
+	return ArrangeResult{
+		Arranged: 2, Matched: 2,
+		Rects: []WindowRectInfo{{X: 0, Y: 0, W: 960, H: 1040}, {X: 960, Y: 0, W: 960, H: 1040}},
+	}, nil
 }
 
 func (f *fakeController) RunningBrowsers() int {
@@ -303,5 +318,59 @@ func TestListenRequiresKeyAndClose(t *testing.T) {
 	// Closing twice is harmless.
 	if err := srv.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestArrangeEndpoint(t *testing.T) {
+	ctrl := &fakeController{}
+	srv := startTestServer(t, ctrl, "secret-key")
+
+	// Auth required.
+	if code, _, _ := doJSON(t, http.MethodPost, srv.BaseURL()+"/api/browser/arrange", "", map[string]any{}, nil); code != http.StatusUnauthorized {
+		t.Fatalf("unauthorized arrange status = %d, want 401", code)
+	}
+
+	// Empty body defaults to arrange all running.
+	code, body, _ := doJSON(t, http.MethodPost, srv.BaseURL()+"/api/browser/arrange", "secret-key", nil, nil)
+	if code != http.StatusOK {
+		t.Fatalf("empty body arrange status = %d body=%v", code, body)
+	}
+	if body["arranged"].(float64) != 2 || body["matched"].(float64) != 2 {
+		t.Fatalf("unexpected arrange body: %v", body)
+	}
+
+	// Explicit ids, mode and pointer params (explicit 0 gap must be preserved).
+	ctrl.arrangeErr = nil
+	gap := 0
+	reqBody := map[string]any{
+		"environmentIds": []int64{10, 20},
+		"mode":           "grid",
+		"width":          640,
+		"gapX":           gap,
+	}
+	code, body, _ = doJSON(t, http.MethodPost, srv.BaseURL()+"/api/browser/arrange", "secret-key", reqBody, nil)
+	if code != http.StatusOK {
+		t.Fatalf("explicit arrange status = %d body=%v", code, body)
+	}
+	last := ctrl.arrangeReqs[len(ctrl.arrangeReqs)-1]
+	if len(last.EnvironmentIDs) != 2 || last.EnvironmentIDs[0] != 10 || last.Mode != "grid" || last.GapX == nil || *last.GapX != 0 {
+		t.Fatalf("arrange request not decoded properly: %+v", last)
+	}
+
+	// Invalid JSON / unknown fields / non-positive ids -> 400.
+	for _, bad := range []any{
+		map[string]any{"unknownField": 1},
+		map[string]any{"environmentIds": []int64{0}},
+		map[string]any{"environmentIds": []int64{-3}},
+	} {
+		if code, _, _ := doJSON(t, http.MethodPost, srv.BaseURL()+"/api/browser/arrange", "secret-key", bad, nil); code != http.StatusBadRequest {
+			t.Errorf("bad body %v returned %d, want 400", bad, code)
+		}
+	}
+
+	// Controller 400 error propagates.
+	ctrl.arrangeErr = Errorf(http.StatusBadRequest, "bad mode")
+	if code, _, _ := doJSON(t, http.MethodPost, srv.BaseURL()+"/api/browser/arrange", "secret-key", map[string]any{}, nil); code != http.StatusBadRequest {
+		t.Errorf("controller 400 error returned %d, want 400", code)
 	}
 }

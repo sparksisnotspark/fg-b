@@ -2290,6 +2290,282 @@ func (msgs Messages) EnvBatchClose() string {
 	return Catalog.Format(msgs.locale, "envBatchClose", nil)
 }
 
+// ArrButton says "窗口排列"
+// in the language the app shows.
+func ArrButton() string {
+	return i18n.Say(func(l string) string { return In(l).ArrButton() })
+}
+
+// ArrButton says "窗口排列"
+// in the language of msgs.
+func (msgs Messages) ArrButton() string {
+	return Catalog.Format(msgs.locale, "arrButton", nil)
+}
+
+// ArrTitle says "排列窗口"
+// in the language the app shows.
+func ArrTitle() string {
+	return i18n.Say(func(l string) string { return In(l).ArrTitle() })
+}
+
+// ArrTitle says "排列窗口"
+// in the language of msgs.
+func (msgs Messages) ArrTitle() string {
+	return Catalog.Format(msgs.locale, "arrTitle", nil)
+}
+
+// ArrModeLabel says "排列方式"
+// in the language the app shows.
+func ArrModeLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ArrModeLabel() })
+}
+
+// ArrModeLabel says "排列方式"
+// in the language of msgs.
+func (msgs Messages) ArrModeLabel() string {
+	return Catalog.Format(msgs.locale, "arrModeLabel", nil)
+}
+
+// ArrModeAutoGrid says "宫格（自适应屏幕）"
+// in the language the app shows.
+func ArrModeAutoGrid() string {
+	return i18n.Say(func(l string) string { return In(l).ArrModeAutoGrid() })
+}
+
+// ArrModeAutoGrid says "宫格（自适应屏幕）"
+// in the language of msgs.
+func (msgs Messages) ArrModeAutoGrid() string {
+	return Catalog.Format(msgs.locale, "arrModeAutoGrid", nil)
+}
+
+// ArrModeGrid says "宫格（自定义参数）"
+// in the language the app shows.
+func ArrModeGrid() string {
+	return i18n.Say(func(l string) string { return In(l).ArrModeGrid() })
+}
+
+// ArrModeGrid says "宫格（自定义参数）"
+// in the language of msgs.
+func (msgs Messages) ArrModeGrid() string {
+	return Catalog.Format(msgs.locale, "arrModeGrid", nil)
+}
+
+// ArrModeDiagonal says "对角线排列"
+// in the language the app shows.
+func ArrModeDiagonal() string {
+	return i18n.Say(func(l string) string { return In(l).ArrModeDiagonal() })
+}
+
+// ArrModeDiagonal says "对角线排列"
+// in the language of msgs.
+func (msgs Messages) ArrModeDiagonal() string {
+	return Catalog.Format(msgs.locale, "arrModeDiagonal", nil)
+}
+
+// ArrPosX says "起始位置 X"
+// in the language the app shows.
+func ArrPosX() string {
+	return i18n.Say(func(l string) string { return In(l).ArrPosX() })
+}
+
+// ArrPosX says "起始位置 X"
+// in the language of msgs.
+func (msgs Messages) ArrPosX() string {
+	return Catalog.Format(msgs.locale, "arrPosX", nil)
+}
+
+// ArrPosY says "起始位置 Y"
+// in the language the app shows.
+func ArrPosY() string {
+	return i18n.Say(func(l string) string { return In(l).ArrPosY() })
+}
+
+// ArrPosY says "起始位置 Y"
+// in the language of msgs.
+func (msgs Messages) ArrPosY() string {
+	return Catalog.Format(msgs.locale, "arrPosY", nil)
+}
+
+// ArrWidth says "窗口宽度"
+// in the language the app shows.
+func ArrWidth() string {
+	return i18n.Say(func(l string) string { return In(l).ArrWidth() })
+}
+
+// ArrWidth says "窗口宽度"
+// in the language of msgs.
+func (msgs Messages) ArrWidth() string {
+	return Catalog.Format(msgs.locale, "arrWidth", nil)
+}
+
+// ArrHeight says "窗口高度"
+// in the language the app shows.
+func ArrHeight() string {
+	return i18n.Say(func(l string) string { return In(l).ArrHeight() })
+}
+
+// ArrHeight says "窗口高度"
+// in the language of msgs.
+func (msgs Messages) ArrHeight() string {
+	return Catalog.Format(msgs.locale, "arrHeight", nil)
+}
+
+// ArrCols says "每行个数"
+// in the language the app shows.
+func ArrCols() string {
+	return i18n.Say(func(l string) string { return In(l).ArrCols() })
+}
+
+// ArrCols says "每行个数"
+// in the language of msgs.
+func (msgs Messages) ArrCols() string {
+	return Catalog.Format(msgs.locale, "arrCols", nil)
+}
+
+// ArrGapX says "横向间距"
+// in the language the app shows.
+func ArrGapX() string {
+	return i18n.Say(func(l string) string { return In(l).ArrGapX() })
+}
+
+// ArrGapX says "横向间距"
+// in the language of msgs.
+func (msgs Messages) ArrGapX() string {
+	return Catalog.Format(msgs.locale, "arrGapX", nil)
+}
+
+// ArrGapY says "纵向间距"
+// in the language the app shows.
+func ArrGapY() string {
+	return i18n.Say(func(l string) string { return In(l).ArrGapY() })
+}
+
+// ArrGapY says "纵向间距"
+// in the language of msgs.
+func (msgs Messages) ArrGapY() string {
+	return Catalog.Format(msgs.locale, "arrGapY", nil)
+}
+
+// ArrOffsetX says "横向偏移"
+// in the language the app shows.
+func ArrOffsetX() string {
+	return i18n.Say(func(l string) string { return In(l).ArrOffsetX() })
+}
+
+// ArrOffsetX says "横向偏移"
+// in the language of msgs.
+func (msgs Messages) ArrOffsetX() string {
+	return Catalog.Format(msgs.locale, "arrOffsetX", nil)
+}
+
+// ArrOffsetY says "纵向偏移"
+// in the language the app shows.
+func ArrOffsetY() string {
+	return i18n.Say(func(l string) string { return In(l).ArrOffsetY() })
+}
+
+// ArrOffsetY says "纵向偏移"
+// in the language of msgs.
+func (msgs Messages) ArrOffsetY() string {
+	return Catalog.Format(msgs.locale, "arrOffsetY", nil)
+}
+
+// ArrHint says "仅作用于本软件启动、且已勾选并正在运行的环境窗口。"
+// in the language the app shows.
+func ArrHint() string {
+	return i18n.Say(func(l string) string { return In(l).ArrHint() })
+}
+
+// ArrHint says "仅作用于本软件启动、且已勾选并正在运行的环境窗口。"
+// in the language of msgs.
+func (msgs Messages) ArrHint() string {
+	return Catalog.Format(msgs.locale, "arrHint", nil)
+}
+
+// ArrMinimizeSelected says "最小化所选窗口"
+// in the language the app shows.
+func ArrMinimizeSelected() string {
+	return i18n.Say(func(l string) string { return In(l).ArrMinimizeSelected() })
+}
+
+// ArrMinimizeSelected says "最小化所选窗口"
+// in the language of msgs.
+func (msgs Messages) ArrMinimizeSelected() string {
+	return Catalog.Format(msgs.locale, "arrMinimizeSelected", nil)
+}
+
+// ArrStart says "开始排列"
+// in the language the app shows.
+func ArrStart() string {
+	return i18n.Say(func(l string) string { return In(l).ArrStart() })
+}
+
+// ArrStart says "开始排列"
+// in the language of msgs.
+func (msgs Messages) ArrStart() string {
+	return Catalog.Format(msgs.locale, "arrStart", nil)
+}
+
+// ArrNoRunning says "勾选的窗口中没有正在运行的本机环境"
+// in the language the app shows.
+func ArrNoRunning() string {
+	return i18n.Say(func(l string) string { return In(l).ArrNoRunning() })
+}
+
+// ArrNoRunning says "勾选的窗口中没有正在运行的本机环境"
+// in the language of msgs.
+func (msgs Messages) ArrNoRunning() string {
+	return Catalog.Format(msgs.locale, "arrNoRunning", nil)
+}
+
+// ArrInvalidValue says "参数无效：请输入整数（宽 ≥ 200、高 ≥ 150，每行个数 ≥ 1，间距与偏移 ≥ 0）"
+// in the language the app shows.
+func ArrInvalidValue() string {
+	return i18n.Say(func(l string) string { return In(l).ArrInvalidValue() })
+}
+
+// ArrInvalidValue says "参数无效：请输入整数（宽 ≥ 200、高 ≥ 150，每行个数 ≥ 1，间距与偏移 ≥ 0）"
+// in the language of msgs.
+func (msgs Messages) ArrInvalidValue() string {
+	return Catalog.Format(msgs.locale, "arrInvalidValue", nil)
+}
+
+// ArrApplied says "已排列 {count} 个窗口"
+// in the language the app shows.
+func ArrApplied(count string) string {
+	return i18n.Say(func(l string) string { return In(l).ArrApplied(count) })
+}
+
+// ArrApplied says "已排列 {count} 个窗口"
+// in the language of msgs.
+func (msgs Messages) ArrApplied(count string) string {
+	return Catalog.Format(msgs.locale, "arrApplied", map[string]any{"count": count})
+}
+
+// ArrPartial says "已排列 {count} 个窗口，部分窗口未能移动"
+// in the language the app shows.
+func ArrPartial(count string) string {
+	return i18n.Say(func(l string) string { return In(l).ArrPartial(count) })
+}
+
+// ArrPartial says "已排列 {count} 个窗口，部分窗口未能移动"
+// in the language of msgs.
+func (msgs Messages) ArrPartial(count string) string {
+	return Catalog.Format(msgs.locale, "arrPartial", map[string]any{"count": count})
+}
+
+// ArrMinimized says "已最小化 {count} 个窗口"
+// in the language the app shows.
+func ArrMinimized(count string) string {
+	return i18n.Say(func(l string) string { return In(l).ArrMinimized(count) })
+}
+
+// ArrMinimized says "已最小化 {count} 个窗口"
+// in the language of msgs.
+func (msgs Messages) ArrMinimized(count string) string {
+	return Catalog.Format(msgs.locale, "arrMinimized", map[string]any{"count": count})
+}
+
 // EnvClearSelection says "取消选择"
 // in the language the app shows.
 func EnvClearSelection() string {

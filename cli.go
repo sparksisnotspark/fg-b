@@ -35,6 +35,13 @@ type osBrowserProcess struct {
 
 func (p *osBrowserProcess) Wait() error { return p.cmd.Wait() }
 
+func (p *osBrowserProcess) PID() int {
+	if p == nil || p.cmd == nil || p.cmd.Process == nil {
+		return 0
+	}
+	return p.cmd.Process.Pid
+}
+
 func (p *osBrowserProcess) Kill() error {
 	if p.cmd == nil || p.cmd.Process == nil {
 		return errors.New(locales.CliNoProcess())
