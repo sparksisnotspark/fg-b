@@ -475,36 +475,6 @@ func (a *App) topBarView(c *ui.Context) {
 			}).Style(s.Of(s.FontSize(12), s.TextColor(colMuted)))
 		})
 
-		ui.Show(func() bool { return a.user.Get() != nil }, func() {
-			ui.Row().Style(
-				s.Padding(4, 10), s.Radius(16), s.Gap(7), s.Align(s.Center),
-				s.Background(colWhite), s.BorderWidth(1), s.BorderColor(colBorder),
-			).Children(func() {
-				ui.Row().Style(
-					s.Width(22), s.Height(22), s.Radius(11), s.Background(colPrimary),
-					s.Align(s.Center), s.Justify(s.Center),
-				).Children(func() {
-					ui.Text(func() string {
-						u := a.user.Get()
-						if u == nil {
-							return "U"
-						}
-						r := []rune(strings.TrimSpace(u.Email))
-						if len(r) == 0 {
-							return "U"
-						}
-						return strings.ToUpper(string(r[0]))
-					}).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colWhite))
-				})
-				ui.Text(func() string {
-					if u := a.user.Get(); u != nil {
-						return u.TenantName + " · " + u.Email
-					}
-					return ""
-				}).Style(s.FontSize(12))
-			})
-		})
-
 	})
 }
 
@@ -512,13 +482,7 @@ func (a *App) homeView(c *ui.Context) {
 	ui.ScrollView().Style(s.Grow(1), s.Padding(18, 22), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Gap(14), s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(func() string {
-					if u := a.user.Get(); u != nil && u.TenantName != "" {
-						return locales.HomeWelcomeUser(u.TenantName)
-					}
-					return locales.HomeWelcome()
-				}).Style(s.FontSize(18), s.FontWeight(s.Bold))
-				ui.Badge(locales.HomeMainAccount())
+				ui.Text(locales.HomeWelcome()).Style(s.FontSize(18), s.FontWeight(s.Bold))
 			})
 			ui.Text(locales.AppTaglineHome()).Style(mutedStyle)
 
@@ -626,27 +590,6 @@ func (a *App) homeView(c *ui.Context) {
 				ui.Button(locales.NavSettings()).OnClick(func() { a.tab.Set(2) }).Style(ghostBtnStyle)
 			})
 
-			// Account card.
-			ui.Row().Style(
-				s.Width(s.Fill), s.Padding(16), s.Gap(12), s.Align(s.Center),
-				s.Radius(14), s.Background(colWhite), s.BorderWidth(1), s.BorderColor(colBorder),
-			).Children(func() {
-				ui.Row().Style(
-					s.Width(36), s.Height(36), s.Radius(10), s.Background(colPrimarySoft),
-					s.Align(s.Center), s.Justify(s.Center),
-				).Children(func() {
-					ui.Icon(icUsers).Style(s.FontSize(18), s.TextColor(colPrimary))
-				})
-				ui.Column().Style(s.Grow(1), s.Gap(3), s.MinWidth(0)).Children(func() {
-					ui.Text(locales.HomeCurrentTenant()).Style(s.FontSize(13), s.FontWeight(s.Semibold))
-					ui.Text(func() string {
-						if u := a.user.Get(); u != nil {
-							return locales.HomeTenantInfo(u.TenantName, u.Email)
-						}
-						return ""
-					}).Style(mutedStyle)
-				})
-			})
 		})
 	})
 }
@@ -986,7 +929,6 @@ func (a *App) groupTableHeader() {
 		ui.Text(locales.ColGroupName()).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
 		ui.Text(locales.ColSortAsc()).Style(s.Width(80), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
 		ui.Text(locales.ColWindowCount()).Style(s.Width(110), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
-		ui.Text(locales.ColOwner()).Style(s.Width(180), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
 		ui.Text(locales.ColCreatedAt()).Style(s.Width(160), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
 		ui.Text(locales.ColActions()).Style(s.Width(160), s.FontSize(12), s.TextColor(colMuted), s.FontWeight(s.Semibold))
 	})
@@ -1000,12 +942,6 @@ func (a *App) groupRowView(c *ui.Context, g apitypes.Group) {
 		})
 		ui.Text(strconv.Itoa(g.Sort)).Style(s.Of(s.Width(80), s.FontSize(12), s.TextColor(colText)))
 		ui.Text(strconv.Itoa(g.WindowCount)).Style(s.Of(s.Width(110), s.FontSize(12), s.TextColor(colPrimary), s.FontWeight(s.Semibold)))
-		ui.Text(func() string {
-			if email := a.currentEmail(); email != "" {
-				return email
-			}
-			return "-"
-		}).Style(s.Of(s.Width(180), s.FontSize(12), s.TextColor(colMuted), s.MaxLines(1)))
 		ui.Text(formatTimeLabel(g.CreatedAt)).Style(s.Of(s.Width(160), s.FontSize(12), s.TextColor(colMuted), s.MaxLines(1)))
 		ui.Row().Style(s.Width(160), s.Gap(2), s.Align(s.Center)).Children(func() {
 			ui.Button(locales.ActionEdit()).Style(linkBtnStyle).OnClick(func() { a.openEditGroupDialog(g) })
@@ -1247,17 +1183,6 @@ func (a *App) settingsView(c *ui.Context) {
 					}))
 				})
 				ui.Text(a.ysMessage).Style(mutedStyle)
-				ui.Divider()
-				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Text(locales.SettingsAccount()).Style(s.FontWeight(s.Semibold))
-					ui.Spacer()
-				})
-				ui.Text(func() string {
-					if u := a.user.Get(); u != nil {
-						return locales.HomeTenantInfo(u.TenantName, u.Email)
-					}
-					return ""
-				}).Style(mutedStyle)
 			})
 			a.builtinAPISettingsCard(c)
 		})
@@ -1810,29 +1735,6 @@ func (a *App) dialogs(c *ui.Context) {
 			ui.Column().Style(s.Gap(4), s.Width(s.Fill)).Children(func() {
 				field(locales.GroupSortLabel(), a.gSort, "0", false)
 				ui.Text(locales.GroupSortHint()).Style(mutedStyle)
-			})
-			ui.Column().Style(s.Gap(4), s.Width(s.Fill)).Children(func() {
-				ui.Text(locales.GroupOwnerLabel()).Style(labelStyle)
-				ui.Row().Style(
-					s.Width(s.Fill), s.Padding(8, 10), s.Radius(8),
-					s.Background(colHeaderBg), s.BorderWidth(1), s.BorderColor(colBorder),
-					s.Align(s.Center), s.Gap(8),
-				).Children(func() {
-					ui.Icon(icUsers).Style(s.FontSize(14), s.TextColor(colMuted))
-					ui.Text(func() string {
-						if v := a.gOwner.Get(); v != "" {
-							return v
-						}
-						return "-"
-					}).Style(s.Of(s.FontSize(13), s.TextColor(colText), s.MaxLines(1)))
-				})
-			})
-			ui.Row().Style(
-				s.Width(s.Fill), s.Padding(9, 12), s.Radius(8), s.Gap(8), s.Align(s.Center),
-				s.Background(s.Hex("#EEF4FF")), s.BorderWidth(1), s.BorderColor(s.Hex("#D6E4FF")),
-			).Children(func() {
-				ui.Text("ⓘ").Style(s.FontSize(13), s.TextColor(colPrimary))
-				ui.Text(locales.GroupOwnerHint()).Style(s.Of(s.FontSize(12), s.TextColor(colPrimary), s.MaxLines(2)))
 			})
 			errorText(a.groupError)
 			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {

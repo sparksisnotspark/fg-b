@@ -285,7 +285,7 @@ func TestMainViewRendersEnvironmentsProxiesSettings(t *testing.T) {
 	// Settings tab.
 	a.tab.Set(2)
 	tt.Frame()
-	for _, want := range []string{"YSBrowser 设置", "保存并刷新", "命令行模式（魔改 YSbrowser）", "YSbrowser 执行文件路径", "账号：Alice Co · 邮箱：alice@example.com"} {
+	for _, want := range []string{"YSBrowser 设置", "保存并刷新", "命令行模式（魔改 YSbrowser）", "YSbrowser 执行文件路径"} {
 		if !tt.HasText(want) {
 			t.Errorf("missing %q in settings view: %v", want, tt.Texts())
 		}
@@ -761,8 +761,11 @@ func TestLocalUIProxyFlow(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
-	if !tt.HasText("本地模式 · local@fg-b.local") {
+	if !tt.HasText("欢迎使用 FG-B 指纹浏览器") {
 		t.Fatalf("main view not shown: %v", tt.Texts())
+	}
+	if tt.HasText("local@fg-b.local") || tt.HasText("本地模式 ·") {
+		t.Fatalf("account identity should not be shown: %v", tt.Texts())
 	}
 	if a.ysOnline.Peek() {
 		t.Fatalf("ysOnline should be false without API key")
@@ -1136,8 +1139,8 @@ func TestGroupManagementUI(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if !tt.HasText("分组名称 *") || !tt.HasText("排序 *") || !tt.HasText("归属用户 *") ||
-			!tt.HasText("说明：请输入数字，数字越小排序越靠前") || !tt.HasText("local@fg-b.local") {
+		if !tt.HasText("分组名称 *") || !tt.HasText("排序 *") ||
+			!tt.HasText("说明：请输入数字，数字越小排序越靠前") {
 			t.Fatalf("add group dialog not shown correctly: %v", tt.Texts())
 		}
 		a.gName.Set(name)
@@ -2174,7 +2177,7 @@ func TestLanguageSwitchChineseEnglish(t *testing.T) {
 	// Settings, groups, proxies and dialogs in English.
 	a.tab.Set(2)
 	tt.Frame()
-	for _, want := range []string{"Language", "Choose the language of the desktop interface and messages. Changes take effect immediately.", "YSBrowser settings", "Save and refresh", "CLI mode (modified YSbrowser)", "Only CLI mode is used; this app's built-in API mode runs alongside it with no switching.", "YSbrowser executable path", "Profiles root folder (optional)", "Built-in API mode", "Enable built-in API service", "Save API settings", "Account"} {
+	for _, want := range []string{"Language", "Choose the language of the desktop interface and messages. Changes take effect immediately.", "YSBrowser settings", "Save and refresh", "CLI mode (modified YSbrowser)", "Only CLI mode is used; this app's built-in API mode runs alongside it with no switching.", "YSbrowser executable path", "Profiles root folder (optional)", "Built-in API mode", "Enable built-in API service", "Save API settings"} {
 		if !tt.HasText(want) {
 			t.Fatalf("English settings view missing %q: %v", want, tt.Texts())
 		}
@@ -2209,7 +2212,7 @@ func TestLanguageSwitchChineseEnglish(t *testing.T) {
 	a.applyAppGroups([]apitypes.Group{{ID: 5, Name: "shop", Sort: 1, WindowCount: 1}})
 	a.tab.Set(4)
 	tt.Frame()
-	for _, want := range []string{"Window groups", "Add group", "Search groups", "1 group", "Group name", "Sort ↑", "Profiles", "Owner", "Created", "Duplicate", "shop"} {
+	for _, want := range []string{"Window groups", "Add group", "Search groups", "1 group", "Group name", "Sort ↑", "Profiles", "Created", "Duplicate", "shop"} {
 		if !tt.HasText(want) {
 			t.Fatalf("English groups view missing %q: %v", want, tt.Texts())
 		}
@@ -2218,7 +2221,7 @@ func TestLanguageSwitchChineseEnglish(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Group name *", "Sort order *", "Enter a number; smaller numbers appear first.", "Owner *", "Groups belong to the local account; all data is stored in the local database.", "Cancel", "OK"} {
+	for _, want := range []string{"Group name *", "Sort order *", "Enter a number; smaller numbers appear first.", "Cancel", "OK"} {
 		if !tt.HasText(want) {
 			t.Fatalf("English group dialog missing %q: %v", want, tt.Texts())
 		}

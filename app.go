@@ -228,7 +228,6 @@ type App struct {
 	editingGroupID   int64
 	gName            *ui.Signal[string]
 	gSort            *ui.Signal[string]
-	gOwner           *ui.Signal[string]
 	groupError       *ui.Signal[string]
 
 	// account dialog
@@ -366,7 +365,6 @@ func NewApp() *App {
 		groupDialogTitle: ui.NewSignal(""),
 		gName:            ui.NewSignal(""),
 		gSort:            ui.NewSignal("0"),
-		gOwner:           ui.NewSignal(""),
 		groupError:       ui.NewSignal(""),
 
 		showAccountDialog:  ui.NewSignal(false),
@@ -2072,7 +2070,6 @@ func (a *App) openNewGroupDialog() {
 	a.groupError.Set("")
 	a.gName.Set("")
 	a.gSort.Set("0")
-	a.gOwner.Set(a.currentEmail())
 	a.showGroupDialog.Set(true)
 }
 
@@ -2082,15 +2079,7 @@ func (a *App) openEditGroupDialog(g apitypes.Group) {
 	a.groupError.Set("")
 	a.gName.Set(g.Name)
 	a.gSort.Set(strconv.Itoa(g.Sort))
-	a.gOwner.Set(a.currentEmail())
 	a.showGroupDialog.Set(true)
-}
-
-func (a *App) currentEmail() string {
-	if u := a.user.Peek(); u != nil {
-		return u.Email
-	}
-	return ""
 }
 
 func validateGroupForm(name, sortStr string) (apitypes.Group, error) {
