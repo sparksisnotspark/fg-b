@@ -2,9 +2,7 @@
 
 纯 Go 桌面客户端（**MyGo native UI**）+ 本地 SQLite 单用户存储。免登录、免服务器，开箱即用；用于管理魔改版 YSbrowser 的指纹环境、代理、分组与平台账号。
 
-> 当前仅支持命令行（CLI）模式，并与内建 API 服务同时运行，无需切换。设置页只保存 CLI 配置；数据库中残留的 `ys_mode` / `api` 分支与 `internal/ys` 仅用于兼容旧版数据，不再提供商业版 Local API 模式入口。
->
-> 多租户版本（租户 API + 管理后台 + 多租户客户端）在私有仓库单独维护，不在本仓库中。
+> 当前仅支持命令行（CLI）模式，并与内建 API 服务同时运行，无需切换。设置页只保存 CLI 配置；旧版本 Local API 兼容代码仅用于读取历史数据。
 
 ## 功能
 
@@ -21,7 +19,7 @@
 - **附加参数与启动项**：支持自定义附加启动参数与启动标签页 URL；禁止在附加参数中覆盖 `--user-data-dir`、`--proxy-server`、`--remote-debugging-port`、`--fpseed` 等托管参数。全局支持禁图（`--blink-settings=imagesEnabled=false`）与额外启动页 URL。
 - **WebRTC 防泄漏**：默认附加原生参数 `--webrtc-ip-handling-policy=disable_non_proxied_udp`（禁非代理 UDP 直连）；环境使用代理时（含全局外层代理的本地中继）同时附加 YSbrowser 的 `--webrtc-ip-policy=proxy`（ICE 只走代理路径，代理失败不回退直连）。两者可在附加启动参数中分别用 `--webrtc-ip-handling-policy` / `--webrtc-ip-policy` 显式覆盖。直连（无代理）环境不附加 `--webrtc-ip-policy=proxy`，避免禁掉直连 WebRTC 联网。
 - **CDP**：启动环境固定附加 `--remote-debugging-port=0`（系统自动分配空闲回环端口），从 profile 目录的 `DevToolsActivePort` 文件读取调试端口与 WS 路径。
-- **内建 API 模式**：桌面端内置本机 HTTP 服务，默认首次启动自动开启并生成随机 API Key，监听 `127.0.0.1:54033`（刻意避开商业版 YSbrowser Local API 的 `54032`）。可在设置页启停、修改监听端口、查看 API Key、开启远程访问（`allowRemote`，绑定非回环地址）。配置保存在配置目录的 `builtin-api.json`。
+- **内建 API 模式**：桌面端内置本机 HTTP 服务，默认首次启动自动开启并生成随机 API Key，监听 `127.0.0.1:54033`。可在设置页启停、修改监听端口、查看 API Key、开启远程访问（`allowRemote`，绑定非回环地址）。配置保存在配置目录的 `builtin-api.json`。
   - 接口（除 `/healthz` 外均需请求头 `X-API-Key`）：
     - `GET /healthz`：存活检查（免鉴权）
     - `GET /api/status`：服务版本、运行中浏览器数、运行时长
@@ -59,7 +57,7 @@ go tool mygo build   # 打包到 dist/<os>-<arch>/
 
 其他系统路径为 `os.UserConfigDir()/fg-b/`（如 Linux 下 `~/.config/fg-b/`）。
 
-- 从旧版内嵌多租户本地模式升级时，若检测到 `users` 表和带 `user_id` 的旧 `groups` 表，首次启动会在事务中自动迁移为单用户 schema：优先取 `local@fg-b.local`（不存在则取首个用户）的设置、分组、代理、账号、环境与绑定关系，迁移完成后清理临时改名的 `legacy_*` 旧表。
+- 从早期版本升级时，若检测到 `users` 表和带 `user_id` 的旧 `groups` 表，首次启动会在事务中自动迁移为单用户 schema：优先取 `local@fg-b.local`（不存在则取首个用户）的设置、分组、代理、账号、环境与绑定关系，迁移完成后清理临时改名的 `legacy_*` 旧表。
 - 浏览器 profile 目录由设置项 `Profiles 根目录` 决定，留空时使用上述默认 profiles 目录。
 - **安全提示**：账号密码、2FA 密钥、代理密码均明文存储在 `local.db` 中，请妥善保管本机数据文件。内建 API 远程访问仅使用明文 HTTP，在非可信网络开启 `allowRemote` 有凭据泄露风险。
 
@@ -77,7 +75,7 @@ internal/app/                              桌面应用主体按职责拆分的�
   window_actions.go                        窗口排列弹窗与批量操作
   brand.go, export.go                      侧栏品牌图标注入与主程序生命周期出口
 internal/config/                            配置目录、默认 profiles 路径、内置内核探测、builtin-api.json 读写
-internal/store/                             单用户本地 SQLite 数据层与旧多租户库迁移
+internal/store/                             单用户本地 SQLite 数据层与旧版本数据库迁移
 internal/browser/                           CLI 启动参数与 profile 管理、浏览器进程跟踪、窗口布局/放置、系统代理读取
 internal/proxy/                             本机回环 SOCKS5 代理链中继（串联环境代理与外层代理）
 internal/cdprelay/                          CDP 一次性票据与 WebSocket 反向代理
