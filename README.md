@@ -66,16 +66,23 @@ go tool mygo build   # 打包到 dist/<os>-<arch>/
 ## 目录结构
 
 ```
-main.go, app.go, view.go, i18n.go           桌面端入口、UI 状态/业务逻辑与界面视图
-cli.go, browser_runtime.go                  CLI 进程管理、启动参数拼装、共享启停核心与全局代理链解析
-env_selection.go, proxy_selection.go        环境与代理选择辅助逻辑
-localbackend.go                             单用户本地 SQLite 数据层与旧多租户库迁移
-builtin_api.go                              内建 API 生命周期管理、鉴权配置与 Controller 实现
+main.go                                    桌面端入口、内嵌图标、窗口创建与生命周期钩子
+internal/app/                              桌面应用主体按职责拆分的同包文件：
+  app.go, app_*.go                         应用状态、数据刷新及环境/代理/分组/账号/启动设置逻辑
+  view.go, view_*.go                       界面壳层及各页面/弹窗视图
+  env_selection.go, proxy_selection.go     环境与代理列表选择状态
+  browser_runtime.go                       环境启停编排、状态快照与全局代理链解析
+  builtin_api*.go                          内建 API 生命周期、鉴权、Controller 与窗口排列接口
+  cdprelay.go, proxy_chain.go              CDP 反向代理接线与代理链地址查询
+  window_actions.go                        窗口排列弹窗与批量操作
+  brand.go, export.go                      侧栏品牌图标注入与主程序生命周期出口
+internal/config/                            配置目录、默认 profiles 路径、内置内核探测、builtin-api.json 读写
+internal/store/                             单用户本地 SQLite 数据层与旧多租户库迁移
+internal/browser/                           CLI 启动参数与 profile 管理、浏览器进程跟踪、窗口布局/放置、系统代理读取
+internal/proxy/                             本机回环 SOCKS5 代理链中继（串联环境代理与外层代理）
+internal/cdprelay/                          CDP 一次性票据与 WebSocket 反向代理
 internal/browserapi/                        内建本机 HTTP API 服务端
-cdprelay.go                                 CDP 一次性票据签发与 WebSocket 反向代理
-proxyrelay.go                               本机回环 SOCKS5 代理链中继（串联环境代理与外层代理）
-kernel_path.go, config_dir.go               内置内核路径探测与本机配置目录
-internal/ys/                                历史 Local API 客户端与启动器（仅旧数据兼容，主流程不走这里）
+internal/legacyys/                          历史 Local API 客户端与启动器（仅旧数据兼容，主流程不走这里）
 internal/apitypes/                          前后端共享 JSON 类型
 locales/                                    多语言目录与生成的 catalog
 scripts/test_cdp_baidu.py                   通过内建 API 启动环境并用 Playwright 连接 CDP 截图的验证脚本
