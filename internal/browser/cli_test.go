@@ -160,15 +160,63 @@ func TestValidateExtraArgs(t *testing.T) {
 		"--chrome-version=148",
 		"--platformversion=15.0.0",
 		`--window-size=800 "--proxy-auth=u:p"`,
+		`-user-data-dir=C:\other`,
+		`--user_data_dir=C:\other`,
+		`--User_Data_Dir=C:\other`,
+		`/user-data-dir=C:\other`,
+		`-proxy-server http://1.2.3.4:80`,
+		`--proxy_server=http://1.2.3.4:80`,
+		`--REMOTE_DEBUGGING_PORT=9222`,
+		`-fpseed=abc`,
+		`--chrome_version=154`,
+		`--platform_version=15`,
 	} {
 		if err := ValidateExtraArgs(bad); err == nil {
 			t.Errorf("expected %q to be rejected", bad)
 		}
 	}
-	for _, good := range []string{"", "--window-size=1280,800", "--disable-gpu --lang=en", `--window-size="1280,800"`} {
+	for _, good := range []string{"", "--window-size=1280,800", "--disable-gpu --lang=en", `--window-size="1280,800"`, "--webrtc-ip-handling-policy=default"} {
 		if err := ValidateExtraArgs(good); err != nil {
 			t.Errorf("unexpected error for %q: %v", good, err)
 		}
+	}
+}
+
+func TestWebRTCOverrideSpellingVariants(t *testing.T) {
+	if !HasWebRTCPolicyOverride([]string{"-webrtc_ip_handling_policy=default"}) {
+		t.Fatal("single-dash underscore WebRTC policy override not recognized")
+	}
+	if !HasWebRTCProxyPolicyOverride([]string{"/WEBRTC_IP_POLICY=disabled"}) {
+		t.Fatal("slash uppercase WebRTC proxy policy override not recognized")
+	}
+	args := BuildCLIArgs(EnvSpec{ProfileDir: "/p", ExtraArgs: "-webrtc_ip_handling_policy=default -webrtc_ip_policy=disabled"},
+		&apitypes.Proxy{Type: "http", Host: "127.0.0.1", Port: 8080})
+	if slices.Contains(args, DefaultWebRTCPolicyArg) || slices.Contains(args, DefaultWebRTCProxyPolicyArg) {
+		t.Fatalf("default WebRTC flags appended despite variant override: %v", args)
+	}
+}
+
+func TestValidateTabsAndProfileSpecTabs(t *testing.T) {
+	if err := ValidateTabs("https://a.example.com\nhttp://b.example.com:8080/x?q=1, https://c.example.com"); err != nil {
+		t.Fatalf("valid tabs rejected: %v", err)
+	}
+	if err := ValidateTabs(""); err != nil {
+		t.Fatalf("empty tabs rejected: %v", err)
+	}
+	for _, bad := range []string{
+		"--remote-debugging-address=0.0.0.0",
+		"https://ok.example --no-sandbox",
+		"javascript:alert(1)",
+		"file:///C:/Windows/win.ini",
+		"not-a-url",
+		"-https://evil.example",
+	} {
+		if err := ValidateTabs(bad); err == nil {
+			t.Errorf("expected tabs %q to be rejected", bad)
+		}
+	}
+	if _, err := MakeCLIProfileSpec("shop", "", "", "", "--proxy-server=http://evil", "", t.TempDir()); err == nil {
+		t.Fatal("MakeCLIProfileSpec accepted switch in tabs")
 	}
 }
 

@@ -197,6 +197,7 @@ func (a *App) envDialogRegionTab() {
 			ui.Column().Style(s.Gap(4), s.Width(s.Fill)).Children(func() {
 				ui.Text(locales.EnvTabsLabel()).Style(labelStyle)
 				ui.TextArea(a.envTabs).Placeholder(locales.EnvTabsPlaceholder()).Lines(3, 6).Label(locales.EnvTabsLabel()).Style(s.Width(s.Fill))
+				ui.Text(locales.EnvTabsSecurityNote()).Style(mutedStyle)
 			})
 		}, func() {
 			ui.Text(locales.EnvBillingNote()).Style(s.Of(s.FontSize(12), s.TextColor(colWarning)))
@@ -209,6 +210,7 @@ func (a *App) envDialogAdvancedTab() {
 	ui.Column().Style(dialogCardStyle).Children(func() {
 		ui.Show(func() bool { return a.modeIndex.Get() == 0 }, func() {
 			field(locales.EnvExtraArgsLabel(), a.envExtraArgs, "--window-size=1280,800", false)
+			ui.Text(locales.EnvExtraArgsSecurityNote()).Style(mutedStyle)
 			ui.Text(locales.EnvWebRTCHint()).Style(mutedStyle)
 			ui.Text(locales.EnvCliHint()).Style(mutedStyle)
 		}, func() {

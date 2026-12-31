@@ -16,7 +16,8 @@
   - HTTP / SOCKS5 代理增删改查、粘贴 `协议://主机:端口:账号:密码` 自动解析、出口 IP 与归属地测试（直连测试不依赖 YSbrowser API Key）。
   - 支持全局外层转发（系统代理或指定代理）。开启后通过本机回环 SOCKS5 中继（`127.0.0.1` 随机端口）把「环境代理 → 外层代理」串联成链，并处理代理认证；环境代理测试也会按当前代理链检测。
 - **指纹设置**：`fpseed`（`--fpseed`）、时区（`--timezone`）、语言（`--lang` / `--accept-lang`）、`--chrome-version`、`--platformversion`、User Agent 预览与随机指纹生成。
-- **附加参数与启动项**：支持自定义附加启动参数与启动标签页 URL；禁止在附加参数中覆盖 `--user-data-dir`、`--proxy-server`、`--remote-debugging-port`、`--fpseed` 等托管参数。全局支持禁图（`--blink-settings=imagesEnabled=false`）与额外启动页 URL。
+- **附加参数与启动项**：支持自定义附加启动参数与启动标签页 URL；禁止在附加参数中覆盖 `--user-data-dir`、`--proxy-server`、`--remote-debugging-port`、`--fpseed` 等托管参数（单横线 `-proxy-server`、下划线 `--proxy_server`、斜杠 `/proxy-server` 等等价写法同样拦截，WebRTC 防泄漏策略参数可显式覆盖）。启动标签页与全局启动页仅接受 `http://` 或 `https://` 网址，拒绝以 `-`/`/` 开头的开关注入。全局支持禁图（`--blink-settings=imagesEnabled=false`）与额外启动页 URL。
+- **代理密码不落浏览器命令行**：环境代理带有账号或密码时，启动浏览器会自动经过本机 `127.0.0.1` 随机端口的 SOCKS5 中继完成上游认证，Chromium 只接收 `--proxy-server=socks5://127.0.0.1:<port>`，不再写入 `--proxy-auth=账号:密码`，避免本机其他进程通过命令行读取泄露代理密码。
 - **WebRTC 防泄漏**：默认附加原生参数 `--webrtc-ip-handling-policy=disable_non_proxied_udp`（禁非代理 UDP 直连）；环境使用代理时（含全局外层代理的本地中继）同时附加 YSbrowser 的 `--webrtc-ip-policy=proxy`（ICE 只走代理路径，代理失败不回退直连）。两者可在附加启动参数中分别用 `--webrtc-ip-handling-policy` / `--webrtc-ip-policy` 显式覆盖。直连（无代理）环境不附加 `--webrtc-ip-policy=proxy`，避免禁掉直连 WebRTC 联网。
 - **CDP**：启动环境固定附加 `--remote-debugging-port=0`（系统自动分配空闲回环端口），从 profile 目录的 `DevToolsActivePort` 文件读取调试端口与 WS 路径。
 - **内建 API 模式**：桌面端内置本机 HTTP 服务，默认首次启动自动开启并生成随机 API Key，监听 `127.0.0.1:54033`。可在设置页启停、修改监听端口、查看 API Key、开启远程访问（`allowRemote`，绑定非回环地址）。配置保存在配置目录的 `builtin-api.json`。

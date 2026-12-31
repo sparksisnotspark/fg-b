@@ -2,13 +2,14 @@ package app
 
 import (
 	"context"
-	"fg-b/internal/apitypes"
-	"fg-b/locales"
 	"net"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"fg-b/internal/apitypes"
+	"fg-b/internal/browser"
+	"fg-b/locales"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -39,8 +40,7 @@ func parseLaunchChoice(v string) (mode string, id int64) {
 }
 
 func validStartURL(raw string) bool {
-	u, err := url.Parse(raw)
-	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+	return browser.ValidTabURL(raw)
 }
 
 func (a *App) launchProxyOptions() []string {

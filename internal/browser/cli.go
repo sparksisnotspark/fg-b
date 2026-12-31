@@ -162,13 +162,15 @@ func (m *ProcManager) Starting(id int64) bool {
 	return m.pending[id]
 }
 
-func (m *ProcManager) Remove(id int64, p BrowserProcess) {
+func (m *ProcManager) Remove(id int64, p BrowserProcess) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if cur, ok := m.procs[id]; ok && cur == p {
 		delete(m.procs, id)
 		delete(m.cdp, id)
+		return true
 	}
+	return false
 }
 
 // setCDP rejects stale endpoints if the process exited or was replaced.
@@ -246,12 +248,27 @@ const DefaultWebRTCPolicyArg = "--webrtc-ip-handling-policy=disable_non_proxied_
 // produced zero candidates). Users can override it in extraArgs.
 const DefaultWebRTCProxyPolicyArg = "--webrtc-ip-policy=proxy"
 
+// normalizeSwitchToken extracts a canonical switch name (lowercase, '-' separated,
+// no leading dashes/slashes or '=value') the way Chromium parses switches.
+func normalizeSwitchToken(tok string) (string, bool) {
+	if tok == "" || (tok[0] != '-' && tok[0] != '/') {
+		return "", false
+	}
+	s := strings.TrimLeft(tok, "-/")
+	if s == "" {
+		return "", false
+	}
+	if i := strings.IndexByte(s, '='); i >= 0 {
+		s = s[:i]
+	}
+	return strings.ReplaceAll(strings.ToLower(s), "_", "-"), true
+}
+
 // HasWebRTCPolicyOverride reports whether extraArgs already sets the WebRTC
 // IP handling policy, in which case the default protection is left out.
 func HasWebRTCPolicyOverride(extra []string) bool {
 	for _, tok := range extra {
-		lower := strings.ToLower(tok)
-		if lower == "--webrtc-ip-handling-policy" || strings.HasPrefix(lower, "--webrtc-ip-handling-policy=") {
+		if name, ok := normalizeSwitchToken(tok); ok && name == "webrtc-ip-handling-policy" {
 			return true
 		}
 	}
@@ -262,8 +279,7 @@ func HasWebRTCPolicyOverride(extra []string) bool {
 // YSbrowser's --webrtc-ip-policy switch.
 func HasWebRTCProxyPolicyOverride(extra []string) bool {
 	for _, tok := range extra {
-		lower := strings.ToLower(tok)
-		if lower == "--webrtc-ip-policy" || strings.HasPrefix(lower, "--webrtc-ip-policy=") {
+		if name, ok := normalizeSwitchToken(tok); ok && name == "webrtc-ip-policy" {
 			return true
 		}
 	}
@@ -387,6 +403,20 @@ func SplitArgs(raw string) []string {
 	return out
 }
 
+var managedCLISwitches = map[string]bool{
+	"remote-debugging-port":    true,
+	"remote-debugging-address": true,
+	"remote-debugging-pipe":    true,
+	"user-data-dir":            true,
+	"proxy-server":             true,
+	"proxy-auth":               true,
+	"fpseed":                   true,
+	"chrome-version":           true,
+	"chromeversion":            true,
+	"platformversion":          true,
+	"platform-version":         true,
+}
+
 func ValidateExtraArgs(raw string) error {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -396,11 +426,31 @@ func ValidateExtraArgs(raw string) error {
 		return errors.New(locales.CliExtraArgsTooLong())
 	}
 	for _, tok := range SplitArgs(raw) {
-		lower := strings.ToLower(tok)
-		for _, managed := range []string{"--remote-debugging-port", "--remote-debugging-address", "--remote-debugging-pipe", "--user-data-dir", "--proxy-server", "--proxy-auth", "--fpseed", "--chrome-version", "--platformversion"} {
-			if lower == managed || strings.HasPrefix(lower, managed+"=") {
-				return errors.New(locales.CliExtraArgOverride(managed))
-			}
+		name, ok := normalizeSwitchToken(tok)
+		if ok && managedCLISwitches[name] {
+			return errors.New(locales.CliExtraArgOverride("--" + name))
+		}
+	}
+	return nil
+}
+
+// ValidTabURL accepts only http:// or https:// URLs with a host, so tokens
+// appended to Chromium argv can never be interpreted as command-line switches.
+func ValidTabURL(raw string) bool {
+	s := strings.TrimSpace(raw)
+	if s == "" || s != raw || strings.ContainsAny(s, " \t\r\n") {
+		return false
+	}
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+// ValidateTabs validates environment startup tab URLs before they are appended
+// to Chromium's command line.
+func ValidateTabs(tabs string) error {
+	for _, tok := range SplitTabs(tabs) {
+		if !ValidTabURL(tok) {
+			return errors.New(locales.CliInvalidTabUrl(tok))
 		}
 	}
 	return nil
@@ -488,6 +538,9 @@ type CLIProfileSpec struct {
 
 func MakeCLIProfileSpec(name, fpseed, tz, lang, tabs, extraArgs, profilesRoot string) (CLIProfileSpec, error) {
 	if err := ValidateExtraArgs(extraArgs); err != nil {
+		return CLIProfileSpec{}, err
+	}
+	if err := ValidateTabs(tabs); err != nil {
 		return CLIProfileSpec{}, err
 	}
 	id := NewLocalID()

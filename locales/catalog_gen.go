@@ -3454,6 +3454,18 @@ func (msgs Messages) ProxyPassPlaceholder() string {
 	return Catalog.Format(msgs.locale, "proxyPassPlaceholder", nil)
 }
 
+// ProxyAuthRelayNote says "密码保护说明：填写账号或密码的代理在启动浏览器时，会自动经过本机 127.0.0.1 …"
+// in the language the app shows.
+func ProxyAuthRelayNote() string {
+	return i18n.Say(func(l string) string { return In(l).ProxyAuthRelayNote() })
+}
+
+// ProxyAuthRelayNote says "密码保护说明：填写账号或密码的代理在启动浏览器时，会自动经过本机 127.0.0.1 …"
+// in the language of msgs.
+func (msgs Messages) ProxyAuthRelayNote() string {
+	return Catalog.Format(msgs.locale, "proxyAuthRelayNote", nil)
+}
+
 // ProxyTestButton says "代理检测"
 // in the language the app shows.
 func ProxyTestButton() string {
@@ -3862,6 +3874,18 @@ func (msgs Messages) EnvTabsPlaceholder() string {
 	return Catalog.Format(msgs.locale, "envTabsPlaceholder", nil)
 }
 
+// EnvTabsSecurityNote says "安全限制：这里只接受 http:// 或 https:// 网址（每行或逗号分隔）。因为 Chromium …"
+// in the language the app shows.
+func EnvTabsSecurityNote() string {
+	return i18n.Say(func(l string) string { return In(l).EnvTabsSecurityNote() })
+}
+
+// EnvTabsSecurityNote says "安全限制：这里只接受 http:// 或 https:// 网址（每行或逗号分隔）。因为 Chromium …"
+// in the language of msgs.
+func (msgs Messages) EnvTabsSecurityNote() string {
+	return Catalog.Format(msgs.locale, "envTabsSecurityNote", nil)
+}
+
 // EnvGroupApiLabel says "分组"
 // in the language the app shows.
 func EnvGroupApiLabel() string {
@@ -4004,6 +4028,18 @@ func EnvWebRTCHint() string {
 // in the language of msgs.
 func (msgs Messages) EnvWebRTCHint() string {
 	return Catalog.Format(msgs.locale, "envWebRTCHint", nil)
+}
+
+// EnvExtraArgsSecurityNote says "为什么限制托管参数：--user-data-dir、--proxy-server、--fpseed、--remote-debugging-port …"
+// in the language the app shows.
+func EnvExtraArgsSecurityNote() string {
+	return i18n.Say(func(l string) string { return In(l).EnvExtraArgsSecurityNote() })
+}
+
+// EnvExtraArgsSecurityNote says "为什么限制托管参数：--user-data-dir、--proxy-server、--fpseed、--remote-debugging-port …"
+// in the language of msgs.
+func (msgs Messages) EnvExtraArgsSecurityNote() string {
+	return Catalog.Format(msgs.locale, "envExtraArgsSecurityNote", nil)
 }
 
 // EnvBillingNote says "提示：创建环境时 YSBrowser 会按创建条数计费。"
@@ -5852,6 +5888,18 @@ func CliExtraArgOverride(flag string) string {
 // in the language of msgs.
 func (msgs Messages) CliExtraArgOverride(flag string) string {
 	return Catalog.Format(msgs.locale, "cliExtraArgOverride", map[string]any{"flag": flag})
+}
+
+// CliInvalidTabUrl says "标签页网址无效或不允许：{url}（仅支持以 http:// 或 https:// …"
+// in the language the app shows.
+func CliInvalidTabUrl(url string) string {
+	return i18n.Say(func(l string) string { return In(l).CliInvalidTabUrl(url) })
+}
+
+// CliInvalidTabUrl says "标签页网址无效或不允许：{url}（仅支持以 http:// 或 https:// …"
+// in the language of msgs.
+func (msgs Messages) CliInvalidTabUrl(url string) string {
+	return Catalog.Format(msgs.locale, "cliInvalidTabUrl", map[string]any{"url": url})
 }
 
 // CliNoProfileDir says "未配置 profile 目录"

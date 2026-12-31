@@ -105,7 +105,6 @@ func (a *App) snapshotUser(u apitypes.User) {
 	a.snapshotMu.Lock()
 	defer a.snapshotMu.Unlock()
 	a.snapExePath = strings.TrimSpace(u.YSPath)
-	a.snapProfilesDir = strings.TrimSpace(u.ProfilesDir)
 }
 
 // snapshotEnvs records the current environment rows for the built-in API.
@@ -161,6 +160,9 @@ func (a *App) launchCLIProcess(row envRow, exePath string, proxy *apitypes.Proxy
 	if err := browser.ValidateExtraArgs(row.ExtraArgs); err != nil {
 		return cliLaunchResult{}, err
 	}
+	if err := browser.ValidateTabs(row.Tabs); err != nil {
+		return cliLaunchResult{}, err
+	}
 	if !a.procs.Reserve(row.RecordID) {
 		return cliLaunchResult{}, errBrowserRunning
 	}
@@ -182,12 +184,19 @@ func (a *App) launchCLIProcess(row envRow, exePath string, proxy *apitypes.Proxy
 		return cliLaunchResult{}, err
 	}
 	cfg, proxies := a.readLaunchSnapshot()
+	if su := strings.TrimSpace(cfg.StartURL); su != "" && !browser.ValidTabURL(su) {
+		return cliLaunchResult{}, errors.New(locales.LaunchErrURL())
+	}
 	outer, err := resolveGlobalOuter(cfg, proxies)
 	if err != nil {
 		return cliLaunchResult{}, err
 	}
 	browserProxy := proxy
-	if outer != nil {
+	// Route global forwarding chains and authenticated proxies through the
+	// loopback relay so Chromium never receives proxy credentials on argv
+	// (--proxy-auth is readable by any local process via WMI).
+	proxyHasAuth := proxy != nil && (proxy.Username != "" || proxy.Password != "")
+	if outer != nil || proxyHasAuth {
 		rl, rerr := proxypkg.StartLocalRelay(proxy, outer)
 		if rerr != nil {
 			return cliLaunchResult{}, errors.New(locales.LaunchChainFailed(rerr.Error()))
@@ -222,28 +231,40 @@ func (a *App) launchCLIProcess(row envRow, exePath string, proxy *apitypes.Proxy
 	}
 
 	api := a.api
+	launchRelay := relay
 	go func() {
 		_ = p.Wait()
-		a.procs.Remove(row.RecordID, p)
-		a.relays.Close(row.RecordID)
+		removed := a.procs.Remove(row.RecordID, p)
+		if launchRelay != nil {
+			a.relays.CloseIf(row.RecordID, launchRelay)
+		}
+		// Intentional closes are persisted by closeCLIProcess; only persist
+		// here when this process was still tracked, and never overwrite a
+		// newer launch that has already claimed the environment.
+		if !removed || a.procs.Get(row.RecordID) != nil {
+			return
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
 		if api != nil {
 			_, _ = api.UpdateEnvironmentState(ctx, row.RecordID, 0, "")
 		}
-		a.postUI(func() { a.setEnvStatusByRecord(row.RecordID, 0, "") })
+		cancel()
+		a.postUI(func() {
+			if a.procs.Get(row.RecordID) == nil {
+				a.setEnvStatusByRecord(row.RecordID, 0, "")
+			}
+		})
 	}()
 
 	cdp, err := waitForDevToolsActivePort(row.ProfileDir, 15*time.Second)
 	if err != nil {
-		// A user may have restarted the environment while we waited.
-		if a.procs.Get(row.RecordID) == p {
-			_ = p.Kill()
-			a.procs.Remove(row.RecordID, p)
-		}
+		// Never leave a browser we failed to attach to running; the waiter
+		// goroutine performs identity-checked cleanup once it exits.
+		_ = p.Kill()
 		return cliLaunchResult{}, err
 	}
 	if !a.procs.SetCDP(row.RecordID, p, cdp) {
+		_ = p.Kill()
 		return cliLaunchResult{}, errors.New(locales.RuntimeCDPTimeout())
 	}
 	a.postUI(func() { a.setEnvStatusByRecord(row.RecordID, 1, "") })
@@ -316,12 +337,20 @@ func (a *App) closeCLIProcess(row envRow) error {
 	if err := a.stopProcessTree(row.RecordID); err != nil {
 		return errors.New(locales.RuntimeCloseFailed(friendlyErr(err)))
 	}
+	if a.procs.Get(row.RecordID) != nil {
+		// Already replaced by a newer launch; do not clobber its state.
+		return nil
+	}
 	if row.RecordID > 0 && a.api != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		_, _ = a.api.UpdateEnvironmentState(ctx, row.RecordID, 0, row.LastIP)
 		cancel()
 	}
 	ip := row.LastIP
-	a.postUI(func() { a.setEnvStatusByRecord(row.RecordID, 0, ip) })
+	a.postUI(func() {
+		if a.procs.Get(row.RecordID) == nil {
+			a.setEnvStatusByRecord(row.RecordID, 0, ip)
+		}
+	})
 	return nil
 }

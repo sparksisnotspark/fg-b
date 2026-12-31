@@ -139,7 +139,16 @@ CREATE TABLE IF NOT EXISTS environment_accounts (
 	PRIMARY KEY (environment_id, account_id)
 );
 CREATE INDEX IF NOT EXISTS idx_env_accounts_account ON environment_accounts(account_id);
+CREATE INDEX IF NOT EXISTS idx_env_group ON environments(group_id);
+CREATE INDEX IF NOT EXISTS idx_env_proxy ON environments(proxy_id);
 `
+
+// dbQuerier is satisfied by both *sql.DB and *sql.Tx.
+type dbQuerier interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
 
 // NewLocalStore opens (and migrates when needed) the local SQLite database.
 func NewLocalStore(path string) (*LocalStore, error) {
@@ -293,12 +302,12 @@ func tableExistsDB(tx *sql.Tx, name string) bool {
 
 // --- settings ---
 
-func (s *LocalStore) Me(context.Context) (apitypes.User, error) {
+func (s *LocalStore) Me(ctx context.Context) (apitypes.User, error) {
 	var u apitypes.User
 	var mode, proxyMode, startURL string
 	var launchEnabled, launchDisableImages int
 	var launchProxyID int64
-	err := s.db.QueryRow(`SELECT email, tenant_name, ys_mode, ys_api_key, ys_path, profiles_dir,
+	err := s.db.QueryRowContext(ctx, `SELECT email, tenant_name, ys_mode, ys_api_key, ys_path, profiles_dir,
 		launch_enabled, launch_proxy_mode, launch_proxy_id, launch_disable_images, launch_start_url, created_at
 		FROM settings WHERE id = 1`).Scan(&u.Email, &u.TenantName, &mode, &u.YSApiKey, &u.YSPath, &u.ProfilesDir,
 		&launchEnabled, &proxyMode, &launchProxyID, &launchDisableImages, &startURL, &u.CreatedAt)
@@ -320,24 +329,24 @@ func (s *LocalStore) Me(context.Context) (apitypes.User, error) {
 	return u, nil
 }
 
-func (s *LocalStore) UpdateSettings(_ context.Context, ysMode, ysAPIKey, ysPath, profilesDir string) (apitypes.User, error) {
+func (s *LocalStore) UpdateSettings(ctx context.Context, ysMode, ysAPIKey, ysPath, profilesDir string) (apitypes.User, error) {
 	if ysMode == "" {
 		ysMode = "cli"
 	}
-	if _, err := s.db.Exec(`UPDATE settings SET ys_mode = ?, ys_api_key = ?, ys_path = ?, profiles_dir = ? WHERE id = 1`,
+	if _, err := s.db.ExecContext(ctx, `UPDATE settings SET ys_mode = ?, ys_api_key = ?, ys_path = ?, profiles_dir = ? WHERE id = 1`,
 		ysMode, ysAPIKey, ysPath, profilesDir); err != nil {
 		return apitypes.User{}, err
 	}
-	return s.Me(context.Background())
+	return s.Me(ctx)
 }
 
-func (s *LocalStore) UpdateLaunchConfig(_ context.Context, cfg apitypes.LaunchConfig) (apitypes.User, error) {
-	if _, err := s.db.Exec(`UPDATE settings SET launch_enabled = ?, launch_proxy_mode = ?, launch_proxy_id = ?,
+func (s *LocalStore) UpdateLaunchConfig(ctx context.Context, cfg apitypes.LaunchConfig) (apitypes.User, error) {
+	if _, err := s.db.ExecContext(ctx, `UPDATE settings SET launch_enabled = ?, launch_proxy_mode = ?, launch_proxy_id = ?,
 		launch_disable_images = ?, launch_start_url = ? WHERE id = 1`,
 		boolInt(cfg.Enabled), cfg.ProxyMode, cfg.ProxyID, boolInt(cfg.DisableImages), cfg.StartURL); err != nil {
 		return apitypes.User{}, err
 	}
-	return s.Me(context.Background())
+	return s.Me(ctx)
 }
 
 func boolInt(v bool) int {
@@ -362,12 +371,12 @@ func scanLocalGroup(row interface{ Scan(...any) error }) (apitypes.Group, error)
 	return g, err
 }
 
-func (s *LocalStore) localGroupByID(id int64) (apitypes.Group, error) {
-	return scanLocalGroup(s.db.QueryRow(localGroupSelect+` WHERE g.id = ?`, id))
+func (s *LocalStore) localGroupByID(ctx context.Context, q dbQuerier, id int64) (apitypes.Group, error) {
+	return scanLocalGroup(q.QueryRowContext(ctx, localGroupSelect+` WHERE g.id = ?`, id))
 }
 
-func (s *LocalStore) ListGroups(context.Context) ([]apitypes.Group, error) {
-	rows, err := s.db.Query(localGroupSelect + ` ORDER BY g.sort ASC, g.id ASC`)
+func (s *LocalStore) ListGroups(ctx context.Context) ([]apitypes.Group, error) {
+	rows, err := s.db.QueryContext(ctx, localGroupSelect+` ORDER BY g.sort ASC, g.id ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -383,9 +392,9 @@ func (s *LocalStore) ListGroups(context.Context) ([]apitypes.Group, error) {
 	return out, rows.Err()
 }
 
-func (s *LocalStore) CreateGroup(_ context.Context, g apitypes.Group) (apitypes.Group, error) {
+func (s *LocalStore) CreateGroup(ctx context.Context, g apitypes.Group) (apitypes.Group, error) {
 	ts := nowUTC()
-	res, err := s.db.Exec(`INSERT INTO groups(name, sort, created_at, updated_at) VALUES(?, ?, ?, ?)`,
+	res, err := s.db.ExecContext(ctx, `INSERT INTO groups(name, sort, created_at, updated_at) VALUES(?, ?, ?, ?)`,
 		g.Name, g.Sort, ts, ts)
 	if err != nil {
 		return apitypes.Group{}, err
@@ -394,47 +403,51 @@ func (s *LocalStore) CreateGroup(_ context.Context, g apitypes.Group) (apitypes.
 	if err != nil {
 		return apitypes.Group{}, err
 	}
-	return s.localGroupByID(id)
+	return s.localGroupByID(ctx, s.db, id)
 }
 
-func (s *LocalStore) UpdateGroup(_ context.Context, id int64, g apitypes.Group) (apitypes.Group, error) {
+func (s *LocalStore) UpdateGroup(ctx context.Context, id int64, g apitypes.Group) (apitypes.Group, error) {
 	ts := nowUTC()
-	tx, err := s.db.Begin()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return apitypes.Group{}, err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE groups SET name = ?, sort = ?, updated_at = ? WHERE id = ?`, g.Name, g.Sort, ts, id)
+	res, err := tx.ExecContext(ctx, `UPDATE groups SET name = ?, sort = ?, updated_at = ? WHERE id = ?`, g.Name, g.Sort, ts, id)
 	if err != nil {
 		return apitypes.Group{}, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return apitypes.Group{}, ErrNotFound
 	}
-	if _, err := tx.Exec(`UPDATE environments SET group_name = ?, updated_at = ? WHERE group_id = ? AND mode = 'cli'`,
+	if _, err := tx.ExecContext(ctx, `UPDATE environments SET group_name = ?, updated_at = ? WHERE group_id = ? AND mode = 'cli'`,
 		g.Name, ts, id); err != nil {
+		return apitypes.Group{}, err
+	}
+	out, err := s.localGroupByID(ctx, tx, id)
+	if err != nil {
 		return apitypes.Group{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return apitypes.Group{}, err
 	}
-	return s.localGroupByID(id)
+	return out, nil
 }
 
-func (s *LocalStore) DeleteGroup(_ context.Context, id int64) error {
-	tx, err := s.db.Begin()
+func (s *LocalStore) DeleteGroup(ctx context.Context, id int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`DELETE FROM groups WHERE id = ?`, id)
+	res, err := tx.ExecContext(ctx, `DELETE FROM groups WHERE id = ?`, id)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	if _, err := tx.Exec(`UPDATE environments SET group_id = 0, group_name = '', updated_at = ? WHERE group_id = ? AND mode = 'cli'`,
+	if _, err := tx.ExecContext(ctx, `UPDATE environments SET group_id = 0, group_name = '', updated_at = ? WHERE group_id = ? AND mode = 'cli'`,
 		nowUTC(), id); err != nil {
 		return err
 	}
@@ -454,12 +467,12 @@ func scanLocalProxy(row interface{ Scan(...any) error }) (apitypes.Proxy, error)
 	return p, err
 }
 
-func (s *LocalStore) localProxyByID(id int64) (apitypes.Proxy, error) {
-	return scanLocalProxy(s.db.QueryRow(`SELECT `+localProxyCols+` FROM proxies WHERE id = ?`, id))
+func (s *LocalStore) localProxyByID(ctx context.Context, q dbQuerier, id int64) (apitypes.Proxy, error) {
+	return scanLocalProxy(q.QueryRowContext(ctx, `SELECT `+localProxyCols+` FROM proxies WHERE id = ?`, id))
 }
 
-func (s *LocalStore) ListProxies(context.Context) ([]apitypes.Proxy, error) {
-	rows, err := s.db.Query(`SELECT ` + localProxyCols + ` FROM proxies ORDER BY id DESC`)
+func (s *LocalStore) ListProxies(ctx context.Context) ([]apitypes.Proxy, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+localProxyCols+` FROM proxies ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -475,9 +488,9 @@ func (s *LocalStore) ListProxies(context.Context) ([]apitypes.Proxy, error) {
 	return out, rows.Err()
 }
 
-func (s *LocalStore) CreateProxy(_ context.Context, p apitypes.Proxy) (apitypes.Proxy, error) {
+func (s *LocalStore) CreateProxy(ctx context.Context, p apitypes.Proxy) (apitypes.Proxy, error) {
 	ts := nowUTC()
-	res, err := s.db.Exec(`INSERT INTO proxies(name, type, host, port, username, password, remark, created_at, updated_at)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO proxies(name, type, host, port, username, password, remark, created_at, updated_at)
 		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.Name, p.Type, p.Host, p.Port, p.Username, p.Password, p.Remark, ts, ts)
 	if err != nil {
@@ -487,12 +500,12 @@ func (s *LocalStore) CreateProxy(_ context.Context, p apitypes.Proxy) (apitypes.
 	if err != nil {
 		return apitypes.Proxy{}, err
 	}
-	return s.localProxyByID(id)
+	return s.localProxyByID(ctx, s.db, id)
 }
 
-func (s *LocalStore) UpdateProxy(_ context.Context, id int64, p apitypes.Proxy) (apitypes.Proxy, error) {
+func (s *LocalStore) UpdateProxy(ctx context.Context, id int64, p apitypes.Proxy) (apitypes.Proxy, error) {
 	ts := nowUTC()
-	res, err := s.db.Exec(`UPDATE proxies SET name = ?, type = ?, host = ?, port = ?, username = ?, password = ?, remark = ?, updated_at = ?
+	res, err := s.db.ExecContext(ctx, `UPDATE proxies SET name = ?, type = ?, host = ?, port = ?, username = ?, password = ?, remark = ?, updated_at = ?
 		WHERE id = ?`,
 		p.Name, p.Type, p.Host, p.Port, p.Username, p.Password, p.Remark, ts, id)
 	if err != nil {
@@ -501,22 +514,29 @@ func (s *LocalStore) UpdateProxy(_ context.Context, id int64, p apitypes.Proxy) 
 	if n, _ := res.RowsAffected(); n == 0 {
 		return apitypes.Proxy{}, ErrNotFound
 	}
-	return s.localProxyByID(id)
+	return s.localProxyByID(ctx, s.db, id)
 }
 
-func (s *LocalStore) DeleteProxy(_ context.Context, id int64) error {
-	res, err := s.db.Exec(`DELETE FROM proxies WHERE id = ?`, id)
+func (s *LocalStore) DeleteProxy(ctx context.Context, id int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `DELETE FROM proxies WHERE id = ?`, id)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	if _, err := s.db.Exec(`UPDATE environments SET proxy_id = NULL WHERE proxy_id = ?`, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE environments SET proxy_id = NULL WHERE proxy_id = ?`, id); err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`UPDATE settings SET launch_proxy_id = 0, launch_proxy_mode = 'off' WHERE launch_proxy_id = ?`, id)
-	return err
+	if _, err := tx.ExecContext(ctx, `UPDATE settings SET launch_proxy_id = 0, launch_proxy_mode = 'off' WHERE launch_proxy_id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // --- accounts ---
@@ -534,12 +554,12 @@ func scanLocalAccount(row interface{ Scan(...any) error }) (apitypes.Account, er
 	return a, err
 }
 
-func (s *LocalStore) localAccountByID(id int64) (apitypes.Account, error) {
-	return scanLocalAccount(s.db.QueryRow(`SELECT `+localAccountCols+` FROM accounts WHERE id = ?`, id))
+func (s *LocalStore) localAccountByID(ctx context.Context, q dbQuerier, id int64) (apitypes.Account, error) {
+	return scanLocalAccount(q.QueryRowContext(ctx, `SELECT `+localAccountCols+` FROM accounts WHERE id = ?`, id))
 }
 
-func (s *LocalStore) ListAccounts(context.Context) ([]apitypes.Account, error) {
-	rows, err := s.db.Query(`SELECT ` + localAccountCols + ` FROM accounts ORDER BY id DESC`)
+func (s *LocalStore) ListAccounts(ctx context.Context) ([]apitypes.Account, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+localAccountCols+` FROM accounts ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -555,9 +575,9 @@ func (s *LocalStore) ListAccounts(context.Context) ([]apitypes.Account, error) {
 	return out, rows.Err()
 }
 
-func (s *LocalStore) CreateAccount(_ context.Context, a apitypes.Account) (apitypes.Account, error) {
+func (s *LocalStore) CreateAccount(ctx context.Context, a apitypes.Account) (apitypes.Account, error) {
 	ts := nowUTC()
-	res, err := s.db.Exec(`INSERT INTO accounts(account_type, username, password, email, phone,
+	res, err := s.db.ExecContext(ctx, `INSERT INTO accounts(account_type, username, password, email, phone,
 		platform_uid, homepage_url, two_fa_secret, recovery_email, remark, created_at, updated_at)
 		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.AccountType, a.Username, a.Password, a.Email, a.Phone,
@@ -569,12 +589,12 @@ func (s *LocalStore) CreateAccount(_ context.Context, a apitypes.Account) (apity
 	if err != nil {
 		return apitypes.Account{}, err
 	}
-	return s.localAccountByID(id)
+	return s.localAccountByID(ctx, s.db, id)
 }
 
-func (s *LocalStore) UpdateAccount(_ context.Context, id int64, a apitypes.Account) (apitypes.Account, error) {
+func (s *LocalStore) UpdateAccount(ctx context.Context, id int64, a apitypes.Account) (apitypes.Account, error) {
 	ts := nowUTC()
-	res, err := s.db.Exec(`UPDATE accounts SET account_type = ?, username = ?, password = ?, email = ?, phone = ?,
+	res, err := s.db.ExecContext(ctx, `UPDATE accounts SET account_type = ?, username = ?, password = ?, email = ?, phone = ?,
 		platform_uid = ?, homepage_url = ?, two_fa_secret = ?, recovery_email = ?, remark = ?, updated_at = ?
 		WHERE id = ?`,
 		a.AccountType, a.Username, a.Password, a.Email, a.Phone,
@@ -585,21 +605,26 @@ func (s *LocalStore) UpdateAccount(_ context.Context, id int64, a apitypes.Accou
 	if n, _ := res.RowsAffected(); n == 0 {
 		return apitypes.Account{}, ErrNotFound
 	}
-	return s.localAccountByID(id)
+	return s.localAccountByID(ctx, s.db, id)
 }
 
-func (s *LocalStore) DeleteAccount(_ context.Context, id int64) error {
-	if _, err := s.db.Exec(`DELETE FROM environment_accounts WHERE account_id = ?`, id); err != nil {
+func (s *LocalStore) DeleteAccount(ctx context.Context, id int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	res, err := s.db.Exec(`DELETE FROM accounts WHERE id = ?`, id)
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM environment_accounts WHERE account_id = ?`, id); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM accounts WHERE id = ?`, id)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return tx.Commit()
 }
 
 // --- environments ---
@@ -628,12 +653,12 @@ func scanLocalEnvironment(row interface{ Scan(...any) error }) (apitypes.Environ
 	return e, nil
 }
 
-func (s *LocalStore) attachAccounts(envs []apitypes.Environment) error {
+func (s *LocalStore) attachAccounts(ctx context.Context, envs []apitypes.Environment) error {
 	if len(envs) == 0 {
 		return nil
 	}
 	byID := make(map[int64][]int64, len(envs))
-	rows, err := s.db.Query(`SELECT environment_id, account_id FROM environment_accounts ORDER BY account_id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT environment_id, account_id FROM environment_accounts ORDER BY account_id`)
 	if err != nil {
 		return err
 	}
@@ -658,13 +683,13 @@ func (s *LocalStore) attachAccounts(envs []apitypes.Environment) error {
 	return nil
 }
 
-func (s *LocalStore) localEnvByID(id int64) (apitypes.Environment, error) {
-	e, err := scanLocalEnvironment(s.db.QueryRow(localEnvSelect+` WHERE e.id = ?`, id))
+func (s *LocalStore) localEnvByID(ctx context.Context, q dbQuerier, id int64) (apitypes.Environment, error) {
+	e, err := scanLocalEnvironment(q.QueryRowContext(ctx, localEnvSelect+` WHERE e.id = ?`, id))
 	if err != nil {
 		return apitypes.Environment{}, err
 	}
 	ids := []int64{}
-	rows, err := s.db.Query(`SELECT account_id FROM environment_accounts WHERE environment_id = ? ORDER BY account_id`, id)
+	rows, err := q.QueryContext(ctx, `SELECT account_id FROM environment_accounts WHERE environment_id = ? ORDER BY account_id`, id)
 	if err != nil {
 		return apitypes.Environment{}, err
 	}
@@ -684,8 +709,8 @@ func (s *LocalStore) localEnvByID(id int64) (apitypes.Environment, error) {
 	return e, nil
 }
 
-func (s *LocalStore) ListEnvironments(context.Context) ([]apitypes.Environment, error) {
-	rows, err := s.db.Query(localEnvSelect + ` ORDER BY e.id DESC`)
+func (s *LocalStore) ListEnvironments(ctx context.Context) ([]apitypes.Environment, error) {
+	rows, err := s.db.QueryContext(ctx, localEnvSelect+` ORDER BY e.id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -701,14 +726,14 @@ func (s *LocalStore) ListEnvironments(context.Context) ([]apitypes.Environment, 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if err := s.attachAccounts(out); err != nil {
+	if err := s.attachAccounts(ctx, out); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (s *LocalStore) replaceEnvAccounts(envID int64, ids []int64) error {
-	if _, err := s.db.Exec(`DELETE FROM environment_accounts WHERE environment_id = ?`, envID); err != nil {
+func (s *LocalStore) replaceEnvAccounts(ctx context.Context, q dbQuerier, envID int64, ids []int64) error {
+	if _, err := q.ExecContext(ctx, `DELETE FROM environment_accounts WHERE environment_id = ?`, envID); err != nil {
 		return err
 	}
 	seen := make(map[int64]bool, len(ids))
@@ -717,7 +742,7 @@ func (s *LocalStore) replaceEnvAccounts(envID int64, ids []int64) error {
 			continue
 		}
 		seen[id] = true
-		if _, err := s.db.Exec(`INSERT OR IGNORE INTO environment_accounts(environment_id, account_id)
+		if _, err := q.ExecContext(ctx, `INSERT OR IGNORE INTO environment_accounts(environment_id, account_id)
 			SELECT ?, id FROM accounts WHERE id = ?`, envID, id); err != nil {
 			return err
 		}
@@ -725,12 +750,18 @@ func (s *LocalStore) replaceEnvAccounts(envID int64, ids []int64) error {
 	return nil
 }
 
-func (s *LocalStore) UpsertEnvironment(_ context.Context, e apitypes.Environment) (apitypes.Environment, error) {
+func (s *LocalStore) UpsertEnvironment(ctx context.Context, e apitypes.Environment) (apitypes.Environment, error) {
 	ts := nowUTC()
 	if e.Mode == "" {
 		e.Mode = "api"
 	}
-	_, err := s.db.Exec(`INSERT INTO environments(mode, browser_id, profile_id, profile_name, group_id, group_name,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return apitypes.Environment{}, err
+	}
+	defer tx.Rollback()
+	var savedID int64
+	err = tx.QueryRowContext(ctx, `INSERT INTO environments(mode, browser_id, profile_id, profile_name, group_id, group_name,
 		proxy_id, browser_version, platform_version, os_name, os_version, tabs, status, last_ip,
 		profile_dir, fpseed, timezone, lang, accept_lang, extra_args, created_at, updated_at)
 		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -754,27 +785,31 @@ func (s *LocalStore) UpsertEnvironment(_ context.Context, e apitypes.Environment
 			lang = excluded.lang,
 			accept_lang = excluded.accept_lang,
 			extra_args = excluded.extra_args,
-			updated_at = excluded.updated_at`,
+			updated_at = excluded.updated_at
+		RETURNING id`,
 		e.Mode, e.BrowserID, e.ProfileID, e.ProfileName, e.GroupID, e.GroupName,
 		e.ProxyID, e.BrowserVersion, e.PlatformVersion, e.OSName, e.OSVersion, e.Tabs, e.Status, e.LastIP,
-		e.ProfileDir, e.FPSeed, e.Timezone, e.Lang, e.AcceptLang, e.ExtraArgs, ts, ts)
-	if err != nil {
-		return apitypes.Environment{}, err
-	}
-	saved, err := scanLocalEnvironment(s.db.QueryRow(localEnvSelect+` WHERE e.browser_id = ?`, e.BrowserID))
+		e.ProfileDir, e.FPSeed, e.Timezone, e.Lang, e.AcceptLang, e.ExtraArgs, ts, ts).Scan(&savedID)
 	if err != nil {
 		return apitypes.Environment{}, err
 	}
 	if e.AccountIDs != nil {
-		if err := s.replaceEnvAccounts(saved.ID, e.AccountIDs); err != nil {
+		if err := s.replaceEnvAccounts(ctx, tx, savedID, e.AccountIDs); err != nil {
 			return apitypes.Environment{}, err
 		}
 	}
-	return s.localEnvByID(saved.ID)
+	saved, err := s.localEnvByID(ctx, tx, savedID)
+	if err != nil {
+		return apitypes.Environment{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return apitypes.Environment{}, err
+	}
+	return saved, nil
 }
 
-func (s *LocalStore) UpdateEnvironmentState(_ context.Context, id int64, status int, lastIP string) (apitypes.Environment, error) {
-	res, err := s.db.Exec(`UPDATE environments SET status = ?, last_ip = ?, updated_at = ? WHERE id = ?`,
+func (s *LocalStore) UpdateEnvironmentState(ctx context.Context, id int64, status int, lastIP string) (apitypes.Environment, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE environments SET status = ?, last_ip = ?, updated_at = ? WHERE id = ?`,
 		status, lastIP, nowUTC(), id)
 	if err != nil {
 		return apitypes.Environment{}, err
@@ -782,11 +817,16 @@ func (s *LocalStore) UpdateEnvironmentState(_ context.Context, id int64, status 
 	if n, _ := res.RowsAffected(); n == 0 {
 		return apitypes.Environment{}, ErrNotFound
 	}
-	return s.localEnvByID(id)
+	return s.localEnvByID(ctx, s.db, id)
 }
 
-func (s *LocalStore) UpdateEnvironmentConfig(_ context.Context, id int64, e apitypes.Environment) (apitypes.Environment, error) {
-	res, err := s.db.Exec(`UPDATE environments SET
+func (s *LocalStore) UpdateEnvironmentConfig(ctx context.Context, id int64, e apitypes.Environment) (apitypes.Environment, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return apitypes.Environment{}, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE environments SET
 		profile_name = ?, group_id = ?, group_name = ?, proxy_id = ?, browser_version = ?, platform_version = ?, tabs = ?, fpseed = ?, timezone = ?, lang = ?, accept_lang = ?, extra_args = ?, updated_at = ?
 		WHERE id = ? AND mode = 'cli'`,
 		e.ProfileName, e.GroupID, e.GroupName, e.ProxyID, e.BrowserVersion, e.PlatformVersion, e.Tabs, e.FPSeed, e.Timezone, e.Lang, e.AcceptLang, e.ExtraArgs, nowUTC(), id)
@@ -797,25 +837,37 @@ func (s *LocalStore) UpdateEnvironmentConfig(_ context.Context, id int64, e apit
 		return apitypes.Environment{}, ErrNotFound
 	}
 	if e.AccountIDs != nil {
-		if err := s.replaceEnvAccounts(id, e.AccountIDs); err != nil {
+		if err := s.replaceEnvAccounts(ctx, tx, id, e.AccountIDs); err != nil {
 			return apitypes.Environment{}, err
 		}
 	}
-	return s.localEnvByID(id)
+	saved, err := s.localEnvByID(ctx, tx, id)
+	if err != nil {
+		return apitypes.Environment{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return apitypes.Environment{}, err
+	}
+	return saved, nil
 }
 
-func (s *LocalStore) DeleteEnvironment(_ context.Context, id int64) error {
-	if _, err := s.db.Exec(`DELETE FROM environment_accounts WHERE environment_id = ?`, id); err != nil {
+func (s *LocalStore) DeleteEnvironment(ctx context.Context, id int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	res, err := s.db.Exec(`DELETE FROM environments WHERE id = ?`, id)
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM environment_accounts WHERE environment_id = ?`, id); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM environments WHERE id = ?`, id)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return tx.Commit()
 }
 
 // Ensure LocalStore satisfies Backend at compile time.

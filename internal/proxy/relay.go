@@ -136,19 +136,39 @@ func (r *Relay) handle(client net.Conn) {
 		return
 	}
 	_ = client.SetDeadline(time.Time{})
+	_ = upstream.SetDeadline(time.Time{})
 
 	done := make(chan struct{}, 2)
 	go func() {
 		_, _ = io.Copy(upstream, br)
+		closeWrite(upstream)
 		done <- struct{}{}
 	}()
 	go func() {
 		_, _ = io.Copy(client, upstream)
+		closeWrite(client)
 		done <- struct{}{}
 	}()
 	select {
 	case <-done:
 	case <-r.done:
+		return
+	}
+	// After one side half-closes, give the other direction a bounded window
+	// to drain instead of hanging forever on a silent peer.
+	timer := time.NewTimer(15 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-r.done:
+	case <-timer.C:
+	}
+}
+
+// closeWrite propagates a TCP half-close (FIN) without closing the read side.
+func closeWrite(c net.Conn) {
+	if cw, ok := c.(interface{ CloseWrite() error }); ok {
+		_ = cw.CloseWrite()
 	}
 }
 
@@ -212,34 +232,63 @@ func socks5ServerHandshake(conn net.Conn, br *bufio.Reader) (string, error) {
 }
 
 // dialProxyChain opens a TCP connection to target through outer (optional)
-// and inner (optional) proxies.
+// and inner (optional) proxies. The context deadline bounds both dialing and
+// each upstream proxy handshake.
 func dialProxyChain(ctx context.Context, inner, outer *apitypes.Proxy, target string) (net.Conn, error) {
 	d := &net.Dialer{}
+	dial := func(p *apitypes.Proxy) (net.Conn, error) {
+		conn, err := d.DialContext(ctx, "tcp", proxyAddr(*p))
+		if err != nil {
+			return nil, err
+		}
+		setHandshakeDeadline(ctx, conn)
+		return conn, nil
+	}
+	// SetDeadline on a bufferedConn forwards to the embedded socket.
+	handshake := func(conn net.Conn, p *apitypes.Proxy, dst string) (net.Conn, error) {
+		setHandshakeDeadline(ctx, conn)
+		return proxyHandshake(conn, *p, dst)
+	}
+	finish := func(conn net.Conn, err error) (net.Conn, error) {
+		if err != nil {
+			return nil, err
+		}
+		_ = conn.SetDeadline(time.Time{})
+		return conn, nil
+	}
 	switch {
 	case inner == nil && outer == nil:
 		return d.DialContext(ctx, "tcp", target)
 	case inner == nil:
-		conn, err := d.DialContext(ctx, "tcp", proxyAddr(*outer))
+		conn, err := dial(outer)
 		if err != nil {
 			return nil, err
 		}
-		return proxyHandshake(conn, *outer, target)
+		return finish(handshake(conn, outer, target))
 	case outer == nil:
-		conn, err := d.DialContext(ctx, "tcp", proxyAddr(*inner))
+		conn, err := dial(inner)
 		if err != nil {
 			return nil, err
 		}
-		return proxyHandshake(conn, *inner, target)
+		return finish(handshake(conn, inner, target))
 	default:
-		conn, err := d.DialContext(ctx, "tcp", proxyAddr(*outer))
+		conn, err := dial(outer)
 		if err != nil {
 			return nil, err
 		}
-		conn, err = proxyHandshake(conn, *outer, proxyAddr(*inner))
+		upstream, err := handshake(conn, outer, proxyAddr(*inner))
 		if err != nil {
 			return nil, err
 		}
-		return proxyHandshake(conn, *inner, target)
+		return finish(handshake(upstream, inner, target))
+	}
+}
+
+func setHandshakeDeadline(ctx context.Context, conn net.Conn) {
+	if dl, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(dl)
+	} else {
+		_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
 	}
 }
 
@@ -254,6 +303,13 @@ type bufferedConn struct {
 }
 
 func (c *bufferedConn) Read(p []byte) (int, error) { return c.r.Read(p) }
+
+func (c *bufferedConn) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return c.Close()
+}
 
 // proxyHandshake establishes a tunnel to target through p over conn, returning
 // the connection to use (possibly wrapped to keep buffered bytes).
@@ -285,16 +341,36 @@ func httpConnect(conn net.Conn, p apitypes.Proxy, target string) (net.Conn, erro
 	if _, err := io.WriteString(conn, req.String()); err != nil {
 		return nil, err
 	}
-	br := bufio.NewReader(conn)
+	lr := &budgetReader{r: conn, left: 64 << 10}
+	br := bufio.NewReader(lr)
 	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodConnect})
 	if err != nil {
 		return nil, err
 	}
+	// Unbound the reader for tunnel traffic after the header budget is used.
+	lr.left = 1 << 62
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
 		return nil, fmt.Errorf("代理 %s 返回 HTTP %d", proxyAddr(p), resp.StatusCode)
 	}
 	return &bufferedConn{Conn: conn, r: br}, nil
+}
+
+type budgetReader struct {
+	r    io.Reader
+	left int64
+}
+
+func (b *budgetReader) Read(p []byte) (int, error) {
+	if b.left <= 0 {
+		return 0, errors.New("代理响应头过大")
+	}
+	if int64(len(p)) > b.left {
+		p = p[:b.left]
+	}
+	n, err := b.r.Read(p)
+	b.left -= int64(n)
+	return n, err
 }
 
 func socks5ClientConnect(conn net.Conn, p apitypes.Proxy, target string) error {
@@ -415,14 +491,22 @@ func (m *RelayManager) Set(owner int64, r *Relay) {
 	}
 }
 
-func (m *RelayManager) Close(owner int64) {
+// CloseIf closes and removes the relay for owner only when it is still the
+// exact relay instance passed in, so a late-exiting old browser cannot close
+// a newer launch's relay.
+func (m *RelayManager) CloseIf(owner int64, r *Relay) {
+	if r == nil {
+		return
+	}
 	m.mu.Lock()
-	r := m.relays[owner]
+	cur := m.relays[owner]
+	if cur != r {
+		m.mu.Unlock()
+		return
+	}
 	delete(m.relays, owner)
 	m.mu.Unlock()
-	if r != nil {
-		_ = r.Close()
-	}
+	_ = cur.Close()
 }
 
 func (m *RelayManager) CloseAll() {

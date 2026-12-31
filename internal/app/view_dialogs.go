@@ -147,6 +147,7 @@ func (a *App) dialogs(c *ui.Context) {
 					field(locales.ProxyPassLabel(), a.pPass, locales.ProxyPassPlaceholder(), true)
 				})
 			})
+			ui.Text(locales.ProxyAuthRelayNote()).Style(mutedStyle)
 			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 				ui.Button(locales.ProxyTestButton()).Style(softBtnStyle).OnClick(func() { a.testProxyDraft(c) })
 				ui.Show(func() bool { return a.proxyTestResult.Get() != "" }, func() {

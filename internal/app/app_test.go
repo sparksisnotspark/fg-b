@@ -1618,9 +1618,14 @@ func TestBuiltinAPIMode(t *testing.T) {
 	if exe != exePath || len(args) != 1 || len(procs) != 1 {
 		t.Fatalf("fake runner: exe=%q args=%d procs=%d", exe, len(args), len(procs))
 	}
-	for _, prefix := range []string{"--user-data-dir=" + profileDir, "--fpseed=seed-api", "--timezone=Asia/Tokyo", "--lang=ja-JP", "--accept-lang=ja-JP,ja", "--proxy-server=http://us.proxy.test:8080", "--proxy-auth=u:p", "--no-first-run", "--remote-debugging-port=0"} {
+	for _, prefix := range []string{"--user-data-dir=" + profileDir, "--fpseed=seed-api", "--timezone=Asia/Tokyo", "--lang=ja-JP", "--accept-lang=ja-JP,ja", "--proxy-server=socks5://127.0.0.1:", "--no-first-run", "--remote-debugging-port=0"} {
 		if !hasArgPrefix(args[0], prefix) && !slices.Contains(args[0], prefix) {
 			t.Errorf("launch args missing %q: %v", prefix, args[0])
+		}
+	}
+	for _, arg := range args[0] {
+		if strings.HasPrefix(arg, "--proxy-auth") || strings.Contains(arg, "u:p") || strings.Contains(arg, "us.proxy.test") {
+			t.Errorf("proxy credential or direct proxy leaked on browser argv: %q", arg)
 		}
 	}
 	if !drain(tt, func() bool {
@@ -2838,13 +2843,19 @@ func TestCLIEnvironmentLifecycle(t *testing.T) {
 		"--chrome-version=149",
 		"--platformversion=10.0.0",
 		browser.DefaultWebRTCPolicyArg,
-		"--proxy-server=http://us2.proxy.test:9090",
-		"--proxy-auth=user:pass",
 		"https://edited.example.com",
 		"--window-size=1440,900",
 	} {
 		if !slices.Contains(args, want) {
 			t.Errorf("missing launch arg %q in %v", want, args)
+		}
+	}
+	if !hasArgPrefix(args, "--proxy-server=socks5://127.0.0.1:") {
+		t.Errorf("authenticated proxy should use local socks5 relay in args: %v", args)
+	}
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "--proxy-auth") || strings.Contains(arg, "user:pass") || strings.Contains(arg, "us2.proxy.test") {
+			t.Errorf("proxy credentials or upstream proxy leaked on argv: %q", arg)
 		}
 	}
 	if hasArgPrefix(args, "--api-key") {

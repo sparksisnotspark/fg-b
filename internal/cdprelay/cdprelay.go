@@ -28,11 +28,13 @@ type ticket struct {
 	target  Target
 	ws      string
 	expires time.Time
+	inUse   bool
 }
 
 // Manager stores pending tickets. Tickets belong to one API server instance
-// and one browser lifetime; only a successful lookup for a WebSocket upgrade
-// consumes a ticket.
+// and one browser lifetime; a WebSocket upgrade consumes its ticket only once
+// the browser accepts the upgrade, so transient dial/connection failures can
+// be retried until the ticket expires.
 type Manager struct {
 	mu      sync.Mutex
 	pending map[string]ticket
@@ -89,12 +91,16 @@ func (m *Manager) Serve(w http.ResponseWriter, r *http.Request, current func(own
 	token := r.PathValue("ticket")
 	m.mu.Lock()
 	t, ok := m.pending[token]
-	expired := !time.Now().Before(t.expires)
-	if !discovery || expired {
+	expired := ok && !time.Now().Before(t.expires)
+	if expired {
 		delete(m.pending, token)
+		ok = false
+	}
+	if ok && !discovery && t.inUse {
+		ok = false
 	}
 	m.mu.Unlock()
-	if !ok || expired {
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
@@ -108,6 +114,26 @@ func (m *Manager) Serve(w http.ResponseWriter, r *http.Request, current func(own
 		_ = json.NewEncoder(w).Encode(map[string]string{"webSocketDebuggerUrl": t.ws})
 		return
 	}
+
+	m.mu.Lock()
+	cur, ok := m.pending[token]
+	if !ok || cur.inUse {
+		m.mu.Unlock()
+		http.NotFound(w, r)
+		return
+	}
+	cur.inUse = true
+	m.pending[token] = cur
+	m.mu.Unlock()
+	release := func() {
+		m.mu.Lock()
+		if cur, ok := m.pending[token]; ok && cur.inUse {
+			cur.inUse = false
+			m.pending[token] = cur
+		}
+		m.mu.Unlock()
+	}
+
 	// Forward only the stored Chromium endpoint, never a client-supplied host,
 	// path, query, API credential or cookie.
 	proxy := httputil.ReverseProxy{Rewrite: func(p *httputil.ProxyRequest) {
@@ -123,7 +149,17 @@ func (m *Manager) Serve(w http.ResponseWriter, r *http.Request, current func(own
 		out.Header.Set("Upgrade", "websocket")
 		out.Header.Set("Sec-WebSocket-Key", r.Header.Get("Sec-WebSocket-Key"))
 		out.Header.Set("Sec-WebSocket-Version", "13")
+	}, ModifyResponse: func(res *http.Response) error {
+		if res.StatusCode == http.StatusSwitchingProtocols {
+			m.mu.Lock()
+			delete(m.pending, token)
+			m.mu.Unlock()
+		} else {
+			release()
+		}
+		return nil
 	}, ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+		release()
 		http.Error(w, "CDP unavailable", http.StatusBadGateway)
 	}}
 	proxy.ServeHTTP(w, r)

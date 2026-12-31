@@ -31,14 +31,11 @@ func (a *App) envAccountLabels(ids []int64) []string {
 	if len(ids) == 0 {
 		return nil
 	}
-	byID := make(map[int64]apitypes.Account, len(a.accounts.Get()))
-	for _, ac := range a.accounts.Get() {
-		byID[ac.ID] = ac
-	}
-	out := make([]string, 0, len(ids))
+	byID := a.accountLabelByID.Get()
+	var out []string
 	for _, id := range ids {
-		if ac, ok := byID[id]; ok {
-			out = append(out, accountBindingLabel(ac.AccountType, accountDisplayName(ac)))
+		if label, ok := byID[id]; ok {
+			out = append(out, label)
 		}
 	}
 	return out

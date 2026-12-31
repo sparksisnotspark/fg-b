@@ -301,6 +301,10 @@ func (a *App) updateCLIEnvironment(c *ui.Context, name string) {
 		a.envError.Set(err.Error())
 		return
 	}
+	if err := browser.ValidateTabs(a.envTabs.Peek()); err != nil {
+		a.envError.Set(err.Error())
+		return
+	}
 	chromeVersion := strings.TrimSpace(a.envChromeVersion.Peek())
 	if chromeVersion != "" && !browser.ValidVersionString(chromeVersion) {
 		a.envError.Set(locales.ErrChromeVersionInvalid())

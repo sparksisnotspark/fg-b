@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -106,5 +107,110 @@ INSERT INTO environment_accounts(environment_id, account_id, user_id) VALUES(9, 
 	created, err := st.CreateProxy(ctx, apitypes.Proxy{Name: "JP-1", Type: "socks5", Host: "jp.proxy.test", Port: 1080})
 	if err != nil || created.ID == 0 {
 		t.Fatalf("create proxy after migration = %+v err=%v", created, err)
+	}
+}
+
+func TestStoreTransactionsAndContextCancellation(t *testing.T) {
+	st, err := NewLocalStore(filepath.Join(t.TempDir(), "local.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+
+	p1, err := st.CreateProxy(ctx, apitypes.Proxy{Name: "p1", Type: "socks5", Host: "127.0.0.1", Port: 1080})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, err := st.CreateProxy(ctx, apitypes.Proxy{Name: "p2", Type: "http", Host: "127.0.0.1", Port: 8080})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a1, err := st.CreateAccount(ctx, apitypes.Account{AccountType: "Twitter", Username: "u1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a2, err := st.CreateAccount(ctx, apitypes.Account{AccountType: "Twitter", Username: "u2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpdateLaunchConfig(ctx, apitypes.LaunchConfig{Enabled: true, ProxyMode: "proxy", ProxyID: p1.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	env, err := st.UpsertEnvironment(ctx, apitypes.Environment{
+		Mode: "cli", BrowserID: 5001, ProfileName: "first", ProxyID: &p1.ID, AccountIDs: []int64{a1.ID},
+	})
+	if err != nil || len(env.AccountIDs) != 1 || env.AccountIDs[0] != a1.ID {
+		t.Fatalf("initial upsert = %+v err=%v", env, err)
+	}
+	// Conflict path of UpsertEnvironment keeps the same row ID and updates accounts.
+	env2, err := st.UpsertEnvironment(ctx, apitypes.Environment{
+		Mode: "cli", BrowserID: 5001, ProfileName: "second", ProxyID: &p1.ID, AccountIDs: []int64{a2.ID},
+	})
+	if err != nil || env2.ID != env.ID || env2.ProfileName != "second" || len(env2.AccountIDs) != 1 || env2.AccountIDs[0] != a2.ID {
+		t.Fatalf("conflict upsert = %+v err=%v", env2, err)
+	}
+
+	// Canceled context must abort writes without partial state changes.
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := st.UpdateEnvironmentConfig(canceled, env.ID, apitypes.Environment{ProfileName: "bad", AccountIDs: []int64{a1.ID}}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled UpdateEnvironmentConfig err = %v, want context.Canceled", err)
+	}
+	if _, err := st.UpsertEnvironment(canceled, apitypes.Environment{Mode: "cli", BrowserID: 5001, ProfileName: "bad2"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled UpsertEnvironment err = %v, want context.Canceled", err)
+	}
+	if err := st.DeleteEnvironment(canceled, env.ID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled DeleteEnvironment err = %v, want context.Canceled", err)
+	}
+	if err := st.DeleteProxy(canceled, p2.ID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled DeleteProxy err = %v, want context.Canceled", err)
+	}
+
+	got, err := st.ListEnvironments(ctx)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("envs after canceled ops = %+v err=%v", got, err)
+	}
+	if got[0].ProfileName != "second" || len(got[0].AccountIDs) != 1 || got[0].AccountIDs[0] != a2.ID {
+		t.Fatalf("canceled config update mutated env: %+v", got[0])
+	}
+
+	// Successful transactional config update replaces bindings atomically.
+	updated, err := st.UpdateEnvironmentConfig(ctx, env.ID, apitypes.Environment{
+		ProfileName: "third", ProxyID: &p1.ID, AccountIDs: []int64{a1.ID, a2.ID},
+	})
+	if err != nil || updated.ProfileName != "third" || len(updated.AccountIDs) != 2 || updated.ProxyID == nil || *updated.ProxyID != p1.ID {
+		t.Fatalf("updated config = %+v err=%v", updated, err)
+	}
+
+	// DeleteProxy clears env references and launch settings in one transaction.
+	if err := st.DeleteProxy(ctx, p1.ID); err != nil {
+		t.Fatal(err)
+	}
+	u, err := st.Me(ctx)
+	if err != nil || u.LaunchConfig.ProxyMode != "off" || u.LaunchConfig.ProxyID != 0 {
+		t.Fatalf("launch config after DeleteProxy = %+v err=%v", u.LaunchConfig, err)
+	}
+	got, _ = st.ListEnvironments(ctx)
+	if got[0].ProxyID != nil || got[0].ProxyName != "" {
+		t.Fatalf("env proxy not cleared: %+v", got[0])
+	}
+
+	// DeleteAccount cleans bindings and the account row.
+	if err := st.DeleteAccount(ctx, a2.ID); err != nil {
+		t.Fatal(err)
+	}
+	accounts, _ := st.ListAccounts(ctx)
+	if len(accounts) != 1 || accounts[0].ID != a1.ID {
+		t.Fatalf("accounts after delete = %+v", accounts)
+	}
+
+	// DeleteEnvironment removes row and bindings together.
+	if err := st.DeleteEnvironment(ctx, env.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpdateEnvironmentState(ctx, env.ID, 0, ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound after delete, got %v", err)
 	}
 }
